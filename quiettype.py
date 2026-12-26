@@ -1,11 +1,19 @@
 import ctypes as ct
-from ctypes import wintypes as wt
+import os
 import queue
 import threading
 import time
 import tkinter as tk
+from ctypes import wintypes as wt
+from pathlib import Path
+from tkinter import filedialog, messagebox
 
-import re
+import customtkinter as ui
+import win32gui
+import win32process
+
+import studio
+from meeting import Meeting
 
 win = ct.windll.user32
 win.GetForegroundWindow.restype = wt.HWND
@@ -30,11 +38,15 @@ def load():
         import numpy as np
         import sounddevice as sd
         from faster_whisper import WhisperModel
+
+        size = profile.get("speech", "base")
         try:
-            model = WhisperModel("base", device="cpu", compute_type="int8", local_files_only=True)
+            model = WhisperModel(
+                size, device="cpu", compute_type="int8", local_files_only=True
+            )
         except Exception:
-            events.put(("status", "Downloading Whisper Base for first use..."))
-            model = WhisperModel("base", device="cpu", compute_type="int8")
+            events.put(("status", "Downloading speech model…"))
+            model = WhisperModel(size, device="cpu", compute_type="int8")
         events.put(("ready", None))
     except Exception as error:
         events.put(("error", str(error)))
@@ -43,77 +55,541 @@ def load():
 def decode(audio, lang, clean):
     if not len(audio) or np.max(np.abs(audio)) < 0.002:
         return ""
-    parts, _ = model.transcribe(audio, language=lang, beam_size=2,
-                                vad_filter=True, condition_on_previous_text=False)
+    parts, _ = model.transcribe(
+        audio,
+        language=lang,
+        beam_size=2,
+        vad_filter=True,
+        condition_on_previous_text=False,
+    )
     result = " ".join(p.text.strip() for p in parts).strip()
-    if clean:
-        result = re.sub(r"(?i)\b(?:umm+|um|uh+)\b[, ]*", "", result)
-        result = re.sub(r"(?i)[,.]? *\bnew paragraph\b[,.]? *", "\n\n", result)
-        result = re.sub(r"(?i)[,.]? *\bnew line\b[,.]? *", "\n", result)
     return result.strip()
 
 
-def transcribe(frames, lang, clean):
+profile = studio.read()
+session = []
+undo_stack = []
+mode = "Dictate"
+style = "Standard"
+meeting = None
+badge = None
+notice = ""
+dialog = None
+
+
+def persist():
     try:
-        audio = np.concatenate(frames).reshape(-1) if frames else np.array([])
-        events.put(("text", decode(audio, lang, clean)))
+        studio.save(profile)
     except Exception as error:
-        events.put(("error", str(error)))
+        messagebox.showerror("Profile could not be saved", str(error))
 
 
-def toggle(window=None):
-    global stream, started, target, frames
-    if state == "ready":
-        frames = []
-        target = window if paste.get() else None
+def value():
+    return editor.get("1.0", "end-1c")
+
+
+def replace(text):
+    if value() and value() != text:
+        undo_stack.append(value())
+        del undo_stack[:-15]
+    editor.delete("1.0", "end")
+    editor.insert("1.0", text)
+
+
+def remember(text, kind):
+    if not text.strip():
+        return
+    item = [time.strftime("%d %b %Y  %H:%M"), kind, text]
+    session.insert(0, item)
+    del session[100:]
+    if profile["keep"]:
+        profile["history"] = session.copy()
+        persist()
+
+
+def popup(title):
+    global dialog
+    if dialog and dialog.winfo_exists():
+        dialog.destroy()
+    dialog = ui.CTkToplevel(root, fg_color="#f0f4f9")
+    dialog.title(title)
+    dialog.geometry("520x470")
+    dialog.minsize(460, 390)
+    dialog.after(120, dialog.lift)
+    return dialog
+
+
+def action(parent, title, fn, **opts):
+    btn = ui.CTkButton(
+        parent,
+        text=title,
+        command=fn,
+        corner_radius=16,
+        height=32,
+        width=76,
+        fg_color="#d3e3fd",
+        hover_color="#bfd6fe",
+        text_color="#0842a0",
+    )
+    btn.pack(**opts)
+    return btn
+
+
+def settings():
+    if state != "ready":
+        return
+    d = popup("Personalize QuietType")
+    tabs = ui.CTkTabview(d, fg_color="white", segmented_button_selected_color="#0b57d0")
+    tabs.pack(fill="both", expand=True, padx=14, pady=10)
+    fields = {}
+    for name, info in [
+        (
+            "Dictionary",
+            "Correct names and terms, one per line.\nquiet type = QuietType",
+        ),
+        (
+            "Snippets",
+            "Expand phrases. Use \\n for a line break.\nmy signature = Regards,\\nSam",
+        ),
+    ]:
+        page = tabs.add(name)
+        ui.CTkLabel(page, text=info, justify="left", anchor="w").pack(
+            fill="x", padx=12, pady=10
+        )
+        box = ui.CTkTextbox(page, fg_color="#f0f4f9", wrap="word")
+        box.pack(fill="both", expand=True, padx=10, pady=6)
+        box.insert("1.0", profile[name.lower()])
+        fields[name.lower()] = box
+    page = tabs.add("Preferences")
+    style_var = tk.StringVar(value=profile["style"])
+    keep = tk.BooleanVar(value=profile["keep"])
+    ui.CTkLabel(page, text="Writing style").pack(anchor="w", padx=12, pady=6)
+    ui.CTkOptionMenu(
+        page,
+        values=["Automatic", "Standard", "Email", "Chat", "Code"],
+        variable=style_var,
+    ).pack(anchor="w", padx=12)
+    ui.CTkLabel(
+        page,
+        text="Automatic uses the window title at shortcut start.\nCode skips speech cleanup.",
+        justify="left",
+    ).pack(anchor="w", padx=12, pady=8)
+    ui.CTkSwitch(page, text="Keep history after I close QuietType", variable=keep).pack(
+        anchor="w", padx=12, pady=10
+    )
+    ui.CTkLabel(
+        page,
+        text="Stores the last 100 entries under your Windows account.\nSwitching off removes saved history on Save.",
+        justify="left",
+    ).pack(anchor="w", padx=12)
+    page = tabs.add("Models")
+    speech = tk.StringVar(value=profile.get("speech", "base"))
+    quality = tk.BooleanVar(value=profile.get("quality", True))
+    ui.CTkLabel(
+        page, text="Multilingual speech recognition", font=("Segoe UI", 16, "bold")
+    ).pack(anchor="w", padx=12, pady=10)
+    for name, desc in [
+        ("base", "Whisper Base   ·   Fast, 145 MB"),
+        ("small", "Whisper Small   ·   Larger, 484 MB"),
+    ]:
+        ui.CTkRadioButton(page, text=desc, variable=speech, value=name).pack(
+            anchor="w", padx=12, pady=5
+        )
+    ui.CTkLabel(
+        page, text="Local writing assistant", font=("Segoe UI", 16, "bold")
+    ).pack(anchor="w", padx=12, pady=10)
+    ui.CTkSwitch(page, text="Use Qwen 1.5B (1.12 GB)", variable=quality).pack(
+        anchor="w", padx=12, pady=4
+    )
+    ui.CTkLabel(
+        page,
+        text="Turn off for Qwen 0.5B (491 MB). Models download once\non first use. Restart after changing the speech model.",
+        justify="left",
+    ).pack(anchor="w", padx=12, pady=5)
+
+    def apply():
+        updates = {k: v.get("1.0", "end-1c") for k, v in fields.items()}
         try:
-            stream = sd.InputStream(samplerate=16000, channels=1, dtype="float32",
-                                    callback=lambda data, n, t, flags: frames.append(data.copy()))
-            stream.start()
-        except Exception as error:
-            status.set(str(error))
+            for lines in updates.values():
+                studio.pairs(lines)
+        except ValueError as error:
+            messagebox.showerror("Check your entries", str(error), parent=d)
             return
-        started = time.monotonic()
-        change("recording", "Listening...")
-    elif state == "recording":
-        stream.stop()
-        stream.close()
-        change("busy", "Transcribing on this laptop...")
-        threading.Thread(target=transcribe, args=(frames, languages[language.get()], tidy.get()),
-                         daemon=True).start()
-        frames = []
+        profile.update(
+            updates,
+            speech=speech.get(),
+            quality=quality.get(),
+            style=style_var.get(),
+            keep=keep.get(),
+            history=session.copy() if keep.get() else [],
+        )
+        persist()
+        d.destroy()
+
+    action(d, "Save changes", apply, pady=(0, 14))
 
 
-def change(mode, message):
-    global state
-    state = mode
-    status.set(message)
-    active = mode == "recording"
-    button.configure(text="",
-                     image=icons[active], fg_color="#b3261e" if active else mint,
-                     hover_color="#921a14" if active else "#0842a0",
-                     state="normal" if mode in ("ready", "recording") else "disabled")
+def history():
+    if state != "ready":
+        return
+    d = popup("History")
+    query = ui.CTkEntry(d, placeholder_text="Search transcripts")
+    query.pack(fill="x", padx=16, pady=14)
+    area = ui.CTkScrollableFrame(d, fg_color="white")
+    area.pack(fill="both", expand=True, padx=16)
+
+    def open_item(text):
+        if state == "ready":
+            replace(text)
+            d.destroy()
+
+    def render(*args):
+        for child in area.winfo_children():
+            child.destroy()
+        for date, kind, text in session:
+            if query.get().lower() in text.lower():
+                action(
+                    area,
+                    date + "   ·   " + kind + "\n" + text.replace("\n", " ")[:45],
+                    lambda t=text: open_item(t),
+                    fill="x",
+                    pady=4,
+                )
+        if not area.winfo_children():
+            ui.CTkLabel(area, text="No matching transcripts").pack(pady=20)
+
+    def clear():
+        if messagebox.askyesno(
+            "Clear history",
+            "Delete saved and session history and undo entries?",
+            parent=d,
+        ):
+            session.clear()
+            undo_stack.clear()
+            profile["history"] = []
+            persist()
+            render()
+
+    query.bind("<KeyRelease>", render)
+    render()
+    action(d, "Clear history", clear, pady=10)
 
 
-def copy():
-    value = editor.get("1.0", "end-1c")
-    if value:
-        root.clipboard_clear()
-        root.clipboard_append(value)
-        status.set("Copied to clipboard.")
+def rewrite(task):
+    if state != "ready":
+        return
+    if task == "Undo":
+        if undo_stack:
+            editor.delete("1.0", "end")
+            editor.insert("1.0", undo_stack.pop())
+        else:
+            status.set("Nothing to undo")
+        return
+    before = value()
+    selected = editor._textbox.tag_ranges("sel")
+    prefix = suffix = ""
+    if selected:
+        prefix = editor.get("1.0", selected[0])
+        suffix = editor.get(selected[1], "end-1c")
+        passage = editor.get(*selected)
+    else:
+        passage = before
+    if not passage.strip():
+        status.set("Add a transcript first")
+        return
+    quality = profile.get("quality", True)
+    local = studio.writer_path(quality).exists() or task in (
+        "Actions",
+        "Uppercase",
+        "Lowercase",
+    )
+    change("busy", "Editing locally…" if local else "Downloading writing model…")
+
+    def run():
+        try:
+            events.put(
+                (
+                    "suggestion",
+                    (
+                        before,
+                        studio.writer(passage, task, style, quality),
+                        task,
+                        prefix,
+                        suffix,
+                    ),
+                )
+            )
+        except Exception as error:
+            events.put(("error", str(error)))
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def review(before, after, task, prefix, suffix):
+    change("ready", "Review your suggestion")
+    d = popup(task + "   ·   Review suggestion")
+    ui.CTkLabel(
+        d, text="Check names, dates and meaning before applying.", text_color="#444746"
+    ).pack(pady=(12, 0))
+    box = ui.CTkTextbox(d, wrap="word", font=("Segoe UI", 16))
+    box.pack(fill="both", expand=True, padx=16, pady=16)
+    box.insert("1.0", after)
+
+    def accept():
+        if state != "ready" or before != value():
+            messagebox.showinfo(
+                "Transcript changed",
+                "Run this edit again on the current text.",
+                parent=d,
+            )
+            return
+        replace(prefix + box.get("1.0", "end-1c") + suffix)
+        remember(value(), task)
+        status.set("Edit applied")
+        d.destroy()
+
+    action(d, "Apply edit", accept, side="right", padx=16, pady=(0, 14))
+    action(d, "Discard", d.destroy, side="right", pady=(0, 14))
+
+
+def tools_menu():
+    menu = tk.Menu(
+        root,
+        tearoff=False,
+        font=("Segoe UI", 11),
+        bg="white",
+        activebackground="#d3e3fd",
+        activeforeground="#041e49",
+    )
+    for task in [*studio.TASKS, "Uppercase", "Lowercase", "Undo"]:
+        menu.add_command(label=task, command=lambda t=task: rewrite(t))
+    menu.add_separator()
+    menu.add_command(label="Export text…", command=export)
+    menu.tk_popup(root.winfo_pointerx(), root.winfo_pointery())
+
+
+def export():
+    path = filedialog.asksaveasfilename(
+        defaultextension=".txt", filetypes=[("Text", "*.txt")]
+    )
+    if path:
+        Path(path).write_text(value(), encoding="utf8")
+
+
+def floating():
+    global badge
+    # Native no-activate popup also stays visible over minimized windows.
+    badge = tk.Toplevel(root)
+    badge.withdraw()
+    badge.overrideredirect(True)
+    badge.attributes("-topmost", True)
+    tk.Label(
+        badge,
+        textvariable=status,
+        bg="#202124",
+        fg="white",
+        font=("Segoe UI", 11),
+        padx=16,
+        pady=8,
+    ).pack()
+    badge.update_idletasks()
+    hwnd = win.GetAncestor(wt.HWND(badge.winfo_id()), 2)
+    win32gui.SetWindowLong(hwnd, -20, win32gui.GetWindowLong(hwnd, -20) | 0x08000080)
+    area = wt.RECT()
+    win.SystemParametersInfoW(48, 0, ct.byref(area), 0)
+    win32gui.SetWindowPos(
+        hwnd, -1, (area.right - 320) // 2, area.bottom - 70, 320, 48, 0x0050
+    )
+    badge.deiconify()
+    badge.bind("<Button-1>", lambda e: toggle())
+
+
+def focus_id(hwnd):
+    if not hwnd:
+        return None
+    thread, pid = win32process.GetWindowThreadProcessId(hwnd)
+    if pid == os.getpid():
+        return None
+
+    class Info(ct.Structure):
+        _fields_ = [
+            ("size", wt.DWORD),
+            ("flags", wt.DWORD),
+            ("active", wt.HWND),
+            ("focus", wt.HWND),
+            ("other", wt.HWND * 4),
+            ("rect", wt.RECT),
+        ]
+
+    info = Info()
+    info.size = ct.sizeof(info)
+    if win.GetGUIThreadInfo(thread, ct.byref(info)) and info.focus:
+        return hwnd, info.focus, pid
+
+
+def send_unicode(text):
+    # Windows INPUT must match the size and alignment of its largest union member.
+    class Key(ct.Structure):
+        _fields_ = [
+            ("vk", wt.WORD),
+            ("scan", wt.WORD),
+            ("flags", wt.DWORD),
+            ("time", wt.DWORD),
+            ("extra", ct.c_size_t),
+        ]
+
+    class Payload(ct.Union):
+        _fields_ = [
+            ("key", Key),
+            ("mouse", ct.c_byte * (32 if ct.sizeof(ct.c_void_p) == 8 else 24)),
+        ]
+
+    class Input(ct.Structure):
+        _fields_ = [("type", wt.DWORD), ("data", Payload)]
+
+    units = memoryview(text.encode("utf-16-le")).cast("H")
+    for offset in range(0, len(units), 64):
+        if focus_id(win.GetForegroundWindow()) != target:
+            return False
+        keys = [
+            Input(1, Payload(key=Key(0, unit, flags, 0, 0)))
+            for unit in units[offset : offset + 64]
+            for flags in (4, 6)
+        ]
+        batch = (Input * len(keys))(*keys)
+        if win.SendInput(len(keys), batch, ct.sizeof(Input)) != len(keys):
+            return False
+    return True
 
 
 def deliver():
-    if target != win.GetForegroundWindow() or any(win.GetAsyncKeyState(k) & 32768 for k in (16,17,18,91,92)):
-        status.set("Focus changed or modifier held. Use Copy text.")
+    import win32clipboard as cb
+
+    if (
+        not target
+        or target != focus_id(win.GetForegroundWindow())
+        or any(win.GetAsyncKeyState(k) & 32768 for k in (16, 17, 18, 91, 92))
+    ):
+        status.set("Focus changed. Use Copy text.")
         return
-    copy()
-    for key, flag in [(17,0),(86,0),(86,2),(17,2)]:
-        win.keybd_event(key, 0, flag, 0)
-    status.set("Paste requested. Transcript remains on clipboard.")
+    if value().isprintable():
+        status.set(
+            "Text sent"
+            if send_unicode(value())
+            else "Check the destination. Use Copy text if needed."
+        )
+        return
+    try:
+        cb.OpenClipboard()
+        try:
+            if cb.CountClipboardFormats() and not cb.IsClipboardFormatAvailable(13):
+                status.set("Clipboard in use. Copy manually.")
+                return
+            previous = (
+                cb.GetClipboardData(13) if cb.IsClipboardFormatAvailable(13) else None
+            )
+            # Avoid replacing richer data such as images, files or formatted documents.
+            fmt = cb.EnumClipboardFormats(0)
+            while fmt:
+                if fmt not in (1, 7, 13, 16):
+                    status.set("Rich clipboard protected. Copy manually.")
+                    return
+                fmt = cb.EnumClipboardFormats(fmt)
+        finally:
+            cb.CloseClipboard()
+        copy()
+        root.update_idletasks()
+        sequence = win.GetClipboardSequenceNumber()
+        for key, flag in [(17, 0), (86, 0), (86, 2), (17, 2)]:
+            win.keybd_event(key, 0, flag, 0)
+
+        def restore():
+            try:
+                cb.OpenClipboard()
+                try:
+                    if win.GetClipboardSequenceNumber() == sequence:
+                        cb.EmptyClipboard()
+                        if previous is not None:
+                            cb.SetClipboardText(previous, 13)
+                finally:
+                    cb.CloseClipboard()
+            except Exception:
+                status.set("Could not restore clipboard")
+
+        root.after(850, restore)
+        status.set("Paste requested")
+    except Exception:
+        status.set("Clipboard busy. Copy manually.")
+
+
+def toggle(window=None):
+    global started, target, fragments, style, meeting, notice, badge
+    if state == "ready":
+        fragments = []
+        notice = ""
+        target = focus_id(window) if paste.get() and mode == "Dictate" else None
+        style = (
+            studio.context(window)
+            if profile["style"] == "Automatic"
+            else profile["style"]
+        )
+        if mode == "Dictate":
+            hint.set(style + "   ·   " + shortcut + " to stop")
+        try:
+            answer = False
+            if mode == "Meeting":
+                answer = messagebox.askyesnocancel(
+                    "Recording permission",
+                    "Get permission from everyone before recording. Include all computer playback with your microphone?\n\nYes — mic and all speaker audio\nNo — microphone only\nCancel — do not record",
+                )
+                if answer is None:
+                    return
+            meeting = Meeting(decode, languages[language.get()], events.put, answer)
+            meeting.start(sd)
+            if mode == "Meeting":
+                replace("")
+        except Exception as error:
+            meeting = None
+            messagebox.showerror("Cannot start recording", str(error))
+            return
+        started = time.monotonic()
+        change("recording", "Listening…")
+        try:
+            floating()
+        except Exception:
+            hint.set("Recording now. Press Ctrl + Alt + Space to stop.")
+    elif state == "recording":
+        if badge:
+            badge.destroy()
+            badge = None
+        change("busy", "Transcribing on this laptop…")
+        meeting.stop.set()
+
+
+def change_mode(new):
+    global mode
+    if state != "ready":
+        modes.set(mode)
+        return
+    mode = new
+    hint.set(
+        {
+            "Dictate": shortcut + "   ·   Press to start or stop",
+            "Meeting": "Mic or mic + speakers   ·   Transcript updates every 25 seconds",
+            "Command": "Try “fix grammar”, “make it shorter”, “summarize” or “undo”",
+        }[mode]
+    )
+    status.set(
+        {
+            "Dictate": "Tap the mic to speak",
+            "Meeting": "Record a meeting",
+            "Command": "Speak an editing command",
+        }[mode]
+    )
 
 
 def poll():
+    global meeting, notice, badge, target
     while not events.empty():
         kind, data = events.get()
         if kind == "toggle":
@@ -125,36 +601,121 @@ def poll():
         elif kind == "ready":
             change("ready", "Tap the mic to speak")
         elif kind == "error":
-            change("ready" if "model" in globals() else "failed", data)
+            change("ready" if "model" in globals() else "failed", "Unable to finish")
+            messagebox.showerror("QuietType", data)
+        elif kind == "suggestion":
+            review(*data)
+        elif kind == "segment":
+            if mode == "Meeting":
+                editor.insert("end", data)
+                editor.see("end")
+            else:
+                fragments.append(data.split("   ", 1)[1].strip())
+        elif kind == "notice":
+            notice = data
+        elif kind == "finished":
+            if badge:
+                badge.destroy()
+                badge = None
+            meeting = None
+            if mode == "Dictate":
+                hint.set(style + "   ·   " + shortcut + " to dictate")
+            if mode == "Meeting":
+                remember(value(), "Meeting")
+                change(
+                    "ready",
+                    "Meeting saved in History"
+                    if value().strip()
+                    else "No speech detected",
+                )
+            else:
+                events.put(("text", " ".join(fragments)))
+            if notice:
+                target = None
+                messagebox.showwarning("Partial recording", notice)
         elif kind == "text":
-            change("ready", "Transcript ready" if data else "No speech detected. Try again.")
-            if data:
-                editor.delete("1.0", "end")
-                editor.insert("1.0", data)
-                if target and target != win.GetAncestor(wt.HWND(root.winfo_id()), 2):
-                    deliver()
+            change(
+                "ready",
+                "Transcript ready" if data else "No speech detected. Try again.",
+            )
+            if data and mode == "Command":
+                task = studio.command(data)
+                if task:
+                    rewrite(task)
+                else:
+                    status.set("Command not recognized")
+                    messagebox.showinfo(
+                        "Voice commands",
+                        "Heard: "
+                        + data
+                        + "\n\nSay one of these phrases:\n"
+                        + "\n".join(studio.COMMANDS),
+                    )
+            elif data:
+                text = studio.format_text(data, profile, style, tidy.get())
+                if text:
+                    replace(text)
+                    remember(text, style)
+                    if target:
+                        deliver()
+                else:
+                    status.set("No words after cleanup")
     if state == "recording":
         seconds = int(time.monotonic() - started)
-        status.set(f"Recording   {seconds//60:02d}:{seconds%60:02d}   /   05:00")
-        if seconds >= 300:
-            toggle()
+        status.set(f"●  {mode}    {seconds // 60:02d}:{seconds % 60:02d}    ·    Stop")
     root.after(60, poll)
 
 
-def main():
-    import customtkinter as ui
+def change(mode, message):
+    global state
+    state = mode
+    status.set(message)
+    active = mode == "recording"
+    button.configure(
+        text="",
+        image=icons[active],
+        fg_color="#b3261e" if active else mint,
+        hover_color="#921a14" if active else "#0842a0",
+        state="normal" if mode in ("ready", "recording") else "disabled",
+    )
 
-    global icons, root, editor, status, hint, button, language, tidy, paste, languages, mint
+
+def copy():
+    value = editor.get("1.0", "end-1c")
+    if value:
+        root.clipboard_clear()
+        root.clipboard_append(value)
+        status.set("Copied to clipboard.")
+
+
+def main():
+
+    global \
+        modes, \
+        icons, \
+        root, \
+        editor, \
+        status, \
+        hint, \
+        button, \
+        language, \
+        tidy, \
+        paste, \
+        languages, \
+        mint
     ui.set_appearance_mode("light")
     bg, panel, mint, muted = "#f0f4f9", "#ffffff", "#0b57d0", "#444746"
     root = ui.CTk(fg_color=bg)
     root.title("QuietType")
+    root.report_callback_exception = lambda typ, err, tb: messagebox.showerror(
+        "QuietType", str(err)
+    )
     area = wt.RECT()
     win.SystemParametersInfoW(48, 0, ct.byref(area), 0)
     scale = win.GetDpiForWindow(wt.HWND(root.winfo_id())) / 96 or 1
-    height = max(480, min(550, int((area.bottom-area.top-80)/scale)))
-    x = max(0, int((area.right-area.left-660*scale)/2))
-    y = max(0, int((area.bottom-area.top-height*scale-40)/2))
+    height = max(480, min(620, int((area.bottom - area.top - 80) / scale)))
+    x = max(0, int((area.right - area.left - 660 * scale) / 2))
+    y = max(0, int((area.bottom - area.top - height * scale - 40) / 2))
     root.geometry(f"660x{height}+{x}+{y}")
     root.minsize(570, 480)
 
@@ -167,108 +728,230 @@ def main():
         return box
 
     def label(parent, value, size=14, color=muted, bold=False, **kwargs):
-        return ui.CTkLabel(parent, text=value, font=font(size, bold), text_color=color, **kwargs)
+        return ui.CTkLabel(
+            parent, text=value, font=font(size, bold), text_color=color, **kwargs
+        )
 
-    top = row(root, padx=26, pady=(18,14))
+    top = row(root, padx=26, pady=(12, 8))
     logo = tk.Canvas(top, width=36, height=34, bg=bg, highlightthickness=0)
     logo.pack(side="left")
     for i, v in enumerate([6, 13, 9, 5]):
-        logo.create_line(4+i*8,17-v,4+i*8,17+v,fill=["#4285f4","#ea4335","#fbbc04","#34a853"][i],width=6,capstyle="round")
-    label(top,"QuietType",23,"#1f1f1f",True).pack(side="left")
-    label(top,"●   On device",13,"#137333").pack(side="right")
+        logo.create_line(
+            4 + i * 8,
+            17 - v,
+            4 + i * 8,
+            17 + v,
+            fill=["#4285f4", "#ea4335", "#fbbc04", "#34a853"][i],
+            width=6,
+            capstyle="round",
+        )
+    label(top, "QuietType", 23, "#1f1f1f", True).pack(side="left")
+    label(top, "●   On device", 13, "#137333").pack(side="right")
 
+    session[:] = profile["history"].copy()
+    action(top, "Personalize", settings, side="left", padx=(24, 6))
+    action(top, "History", history, side="left")
+    modes = ui.CTkSegmentedButton(
+        root,
+        values=["Dictate", "Meeting", "Command"],
+        command=change_mode,
+        selected_color="#0b57d0",
+        unselected_color="#e0e8f4",
+        fg_color="#e0e8f4",
+        unselected_hover_color="#c2d7f9",
+        text_color="#202124",
+        height=32,
+        corner_radius=14,
+    )
+    modes.configure(selected_color="#a8c7fa", selected_hover_color="#b7d1fa")
+    modes.set("Dictate")
+    modes.pack(pady=(0, 8))
     status = tk.StringVar()
     hint = tk.StringVar(value=shortcut + "   ·   Press to start or stop")
-    deck = row(root,padx=22)
-    label(deck,"",24,"#1f1f1f",False,textvariable=status,wraplength=505).pack(pady=(0,10))
-    wave = tk.Canvas(deck,height=36,background=bg,highlightthickness=0)
+    deck = row(root, padx=22)
+    label(deck, "", 24, "#1f1f1f", False, textvariable=status, wraplength=505).pack(
+        pady=(0, 10)
+    )
+    wave = tk.Canvas(deck, height=36, background=bg, highlightthickness=0)
 
-    levels = [0.0]*160
+    levels = [0.0] * 160
 
     def draw():
-        w, mid = wave.winfo_width(), wave.winfo_height()/2
+        w, mid = wave.winfo_width(), wave.winfo_height() / 2
         wave.delete("all")
         live = state == "recording"
         if not live:
             wave.pack_forget()
-            root.after(150,draw)
+            root.after(150, draw)
             return
         if not wave.winfo_manager():
-            wave.pack(fill="x",padx=56,pady=2)
+            wave.pack(fill="x", padx=56, pady=2)
         if live:
-            levels.append(min(1,float(np.max(np.abs(frames[-1])))*7) if frames else 0)
+            sample = meeting.last if meeting else None
+            levels.append(
+                min(1, float(np.max(np.abs(sample))) * 7) if sample is not None else 0
+            )
             levels.pop(0)
-        count = max(2,w//7-1)
+        count = max(2, w // 7 - 1)
         for i in range(count):
-
-            h = levels[-min(160,count-i)]
-            px = w/2+(i-(count-1)/2)*7
-            length = 1+h*(mid-4)
+            h = levels[-min(160, count - i)]
+            px = w / 2 + (i - (count - 1) / 2) * 7
+            length = 1 + h * (mid - 4)
             shade = "#1a73e8"
-            wave.create_line(px,mid-length,px,mid+length,width=3,fill=shade,capstyle="round")
-        root.after(65 if live else 300,draw)
+            wave.create_line(
+                px,
+                mid - length,
+                px,
+                mid + length,
+                width=3,
+                fill=shade,
+                capstyle="round",
+            )
+        root.after(65 if live else 300, draw)
 
     from PIL import Image, ImageDraw
+
     icons = []
     for stopped in (False, True):
-        icon = Image.new("RGBA", (160,160))
+        icon = Image.new("RGBA", (160, 160))
         pen = ImageDraw.Draw(icon)
         if stopped:
-            pen.rounded_rectangle((39,39,121,121),12,fill="white")
+            pen.rounded_rectangle((39, 39, 121, 121), 12, fill="white")
         else:
-            pen.rounded_rectangle((57,12,103,96),23,fill="white")
-            pen.arc((37,29,123,119),0,180,fill="white",width=10)
-            pen.line((80,116,80,144),fill="white",width=10)
-        icons.append(ui.CTkImage(light_image=icon,size=(36,36)))
-    button = ui.CTkButton(deck,command=toggle,width=76,height=76,corner_radius=19,
-                          text="",image=icons[0],fg_color=mint,background_corner_colors=(bg,bg,bg,bg))
+            pen.rounded_rectangle((57, 12, 103, 96), 23, fill="white")
+            pen.arc((37, 29, 123, 119), 0, 180, fill="white", width=10)
+            pen.line((80, 116, 80, 144), fill="white", width=10)
+        icons.append(ui.CTkImage(light_image=icon, size=(36, 36)))
+    button = ui.CTkButton(
+        deck,
+        command=toggle,
+        width=76,
+        height=76,
+        corner_radius=19,
+        text="",
+        image=icons[0],
+        fg_color=mint,
+        background_corner_colors=(bg, bg, bg, bg),
+    )
     button.pack()
-    label(deck,"",13,textvariable=hint).pack(pady=(7,0))
-    controls = row(root,padx=26,pady=16)
-    languages = {"Auto detect":None,"English":"en","Hindi":"hi","Bengali":"bn","Spanish":"es","French":"fr"}
+    label(deck, "", 13, textvariable=hint).pack(pady=(7, 0))
+    controls = row(root, padx=26, pady=9)
+    languages = {
+        "Auto detect": None,
+        "English": "en",
+        "Hindi": "hi",
+        "Bengali": "bn",
+        "Spanish": "es",
+        "French": "fr",
+        "German": "de",
+        "Gujarati": "gu",
+        "Italian": "it",
+        "Japanese": "ja",
+        "Kannada": "kn",
+        "Malayalam": "ml",
+        "Marathi": "mr",
+        "Nepali": "ne",
+        "Punjabi": "pa",
+        "Tamil": "ta",
+        "Telugu": "te",
+        "Urdu": "ur",
+    }
     language = tk.StringVar(value="Auto detect")
-    ui.CTkOptionMenu(controls,variable=language,values=list(languages),fg_color="#d3e3fd",text_color="#041e49",dropdown_fg_color="white",
-                     button_color="#d3e3fd",button_hover_color="#c2d7f9",corner_radius=17,font=font(14),
-                     width=138,height=34).pack(side="left")
+    ui.CTkOptionMenu(
+        controls,
+        variable=language,
+        values=list(languages),
+        fg_color="#d3e3fd",
+        text_color="#041e49",
+        dropdown_fg_color="white",
+        button_color="#d3e3fd",
+        button_hover_color="#c2d7f9",
+        corner_radius=17,
+        font=font(14),
+        width=138,
+        height=34,
+    ).pack(side="left")
     tidy, paste = tk.BooleanVar(value=True), tk.BooleanVar(value=False)
-    for var,title in [(paste,"Auto-paste"),(tidy,"Clean English")]:
-        ui.CTkSwitch(controls,text=title,variable=var,font=font(14),progress_color=mint,
-                     fg_color="#747775",button_color="#ffffff",switch_width=39,switch_height=21).pack(side="right",padx=(15,0))
-    paper = ui.CTkFrame(root,fg_color=panel,corner_radius=18)
-    paper.pack(fill="both",expand=True,padx=22,pady=(0,22))
-    bar = row(paper,padx=18,pady=(12,4))
-    label(bar,"Transcript",16,"#202124",True).pack(side="left")
+    for var, title in [(paste, "Auto-paste"), (tidy, "Clean English")]:
+        ui.CTkSwitch(
+            controls,
+            text=title,
+            variable=var,
+            font=font(14),
+            progress_color=mint,
+            fg_color="#747775",
+            button_color="#ffffff",
+            switch_width=39,
+            switch_height=21,
+        ).pack(side="right", padx=(15, 0))
+    paper = ui.CTkFrame(root, fg_color=panel, corner_radius=18)
+    paper.pack(fill="both", expand=True, padx=22, pady=(0, 22))
+    bar = row(paper, padx=18, pady=(12, 4))
+    label(bar, "Transcript", 16, "#202124", True).pack(side="left")
     words = tk.StringVar(value="0 words")
-    label(bar,"",13,textvariable=words).pack(side="left",padx=12)
-    for title, action, color in [("Copy text",copy,"#d3e3fd"),("Clear",lambda:editor.delete("1.0","end"),"transparent")]:
-        ui.CTkButton(bar,text=title,command=action,fg_color=color,hover_color="#c2d7f9",text_color=mint,
-                     width=82,height=34,corner_radius=17,font=font(14)).pack(side="right")
-    editor = ui.CTkTextbox(paper,wrap="word",fg_color=panel,text_color="#202124",
-                           font=font(18),height=60,undo=False)
-    editor.pack(fill="both",expand=True,padx=13,pady=(0,12))
-    placeholder = label(editor,"Your words will appear here.",17,"#676b70")
-    placeholder.place(x=7,y=3)
-    placeholder.bind("<Button-1>",lambda _:editor.focus_set())
+    label(bar, "", 13, textvariable=words).pack(side="left", padx=12)
+    for title, fn, color in [
+        ("Copy text", copy, "#d3e3fd"),
+        ("Clear", lambda: replace(""), "transparent"),
+        ("Edit ▾", tools_menu, "transparent"),
+    ]:
+        ui.CTkButton(
+            bar,
+            text=title,
+            command=fn,
+            fg_color=color,
+            hover_color="#c2d7f9",
+            text_color=mint,
+            width=82,
+            height=34,
+            corner_radius=17,
+            font=font(14),
+        ).pack(side="right")
+    editor = ui.CTkTextbox(
+        paper,
+        wrap="word",
+        fg_color=panel,
+        text_color="#202124",
+        font=font(18),
+        height=60,
+        undo=False,
+    )
+    editor.pack(fill="both", expand=True, padx=13, pady=(0, 12))
+    placeholder = label(editor, "Your words will appear here.", 17, "#676b70")
+    placeholder.place(x=7, y=3)
+    placeholder.bind("<Button-1>", lambda _: editor.focus_set())
 
     def count_words():
-        value = editor.get("1.0","end-1c")
+        value = editor.get("1.0", "end-1c")
         n = len(value.split())
         words.set(f"{n} word" if n == 1 else f"{n} words")
         if value or root.focus_get() == editor._textbox:
             placeholder.place_forget()
         elif not placeholder.winfo_manager():
-            placeholder.place(x=7,y=3)
-        root.after(250,count_words)
+            placeholder.place(x=7, y=3)
+        root.after(250, count_words)
 
-    change("loading","Loading speech model...")
+    change("loading", "Loading speech model...")
     for job in (listen_keys, load):
         threading.Thread(target=job, daemon=True).start()
     poll()
     draw()
     count_words()
+
+    def close():
+        if state in ("recording", "busy"):
+            if not messagebox.askyesno(
+                "Exit QuietType", "Discard the current recording or edit and close?"
+            ):
+                return
+            if meeting:
+                meeting.stop.set()
+
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", close)
     root.mainloop()
 
 
 if __name__ == "__main__":
     main()
-

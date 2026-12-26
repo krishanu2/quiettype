@@ -2,3 +2,4 @@ __pycache__/
 *.zip
 *.wav
 .venv/
+.ruff_cache/
