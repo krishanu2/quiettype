@@ -1,0 +1,588 @@
+{
+  "training_sentences": 96709,
+  "languages": 97,
+  "test": {
+    "af": {
+      "count": 1012,
+      "correct": 1008,
+      "accepted": 802,
+      "accepted_correct": 802
+    },
+    "sq": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "am": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "ar": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "hy": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "as": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "az": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1008,
+      "accepted_correct": 1008
+    },
+    "ba": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1001,
+      "accepted_correct": 1001
+    },
+    "eu": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1010,
+      "accepted_correct": 1010
+    },
+    "be": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "bn": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "bs": {
+      "count": 1012,
+      "correct": 755,
+      "accepted": 0,
+      "accepted_correct": 0
+    },
+    "bg": {
+      "count": 1012,
+      "correct": 1010,
+      "accepted": 953,
+      "accepted_correct": 953
+    },
+    "my": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "yue": {
+      "count": 1012,
+      "correct": 942,
+      "accepted": 644,
+      "accepted_correct": 639
+    },
+    "ca": {
+      "count": 1012,
+      "correct": 1008,
+      "accepted": 743,
+      "accepted_correct": 743
+    },
+    "zh": {
+      "count": 1012,
+      "correct": 964,
+      "accepted": 670,
+      "accepted_correct": 668
+    },
+    "hr": {
+      "count": 1012,
+      "correct": 603,
+      "accepted": 38,
+      "accepted_correct": 38
+    },
+    "cs": {
+      "count": 1012,
+      "correct": 1009,
+      "accepted": 964,
+      "accepted_correct": 964
+    },
+    "da": {
+      "count": 1012,
+      "correct": 986,
+      "accepted": 286,
+      "accepted_correct": 286
+    },
+    "nl": {
+      "count": 1012,
+      "correct": 1007,
+      "accepted": 860,
+      "accepted_correct": 860
+    },
+    "en": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1008,
+      "accepted_correct": 1008
+    },
+    "et": {
+      "count": 1012,
+      "correct": 1009,
+      "accepted": 1002,
+      "accepted_correct": 1002
+    },
+    "fo": {
+      "count": 1012,
+      "correct": 1008,
+      "accepted": 902,
+      "accepted_correct": 902
+    },
+    "fi": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1008,
+      "accepted_correct": 1008
+    },
+    "fr": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1003,
+      "accepted_correct": 1002
+    },
+    "gl": {
+      "count": 1012,
+      "correct": 1005,
+      "accepted": 526,
+      "accepted_correct": 526
+    },
+    "ka": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "de": {
+      "count": 1012,
+      "correct": 1010,
+      "accepted": 986,
+      "accepted_correct": 986
+    },
+    "el": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "gu": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "ht": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1008,
+      "accepted_correct": 1008
+    },
+    "ha": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1007,
+      "accepted_correct": 1007
+    },
+    "he": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "hi": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1009,
+      "accepted_correct": 1009
+    },
+    "hu": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "is": {
+      "count": 1012,
+      "correct": 1008,
+      "accepted": 911,
+      "accepted_correct": 911
+    },
+    "id": {
+      "count": 1012,
+      "correct": 830,
+      "accepted": 34,
+      "accepted_correct": 34
+    },
+    "it": {
+      "count": 1012,
+      "correct": 1010,
+      "accepted": 1003,
+      "accepted_correct": 1003
+    },
+    "ja": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1008,
+      "accepted_correct": 1008
+    },
+    "jw": {
+      "count": 1012,
+      "correct": 1008,
+      "accepted": 815,
+      "accepted_correct": 815
+    },
+    "kn": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "kk": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1011,
+      "accepted_correct": 1010
+    },
+    "km": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "ko": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "lo": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "lv": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1009,
+      "accepted_correct": 1009
+    },
+    "ln": {
+      "count": 1012,
+      "correct": 1008,
+      "accepted": 1004,
+      "accepted_correct": 1004
+    },
+    "lt": {
+      "count": 1012,
+      "correct": 1010,
+      "accepted": 1009,
+      "accepted_correct": 1009
+    },
+    "lb": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1000,
+      "accepted_correct": 1000
+    },
+    "mk": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 830,
+      "accepted_correct": 830
+    },
+    "mg": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "ms": {
+      "count": 1012,
+      "correct": 878,
+      "accepted": 5,
+      "accepted_correct": 5
+    },
+    "ml": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "mt": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "mi": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1005,
+      "accepted_correct": 1005
+    },
+    "mr": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "mn": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "ne": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1008,
+      "accepted_correct": 1008
+    },
+    "no": {
+      "count": 1012,
+      "correct": 963,
+      "accepted": 4,
+      "accepted_correct": 4
+    },
+    "nn": {
+      "count": 1012,
+      "correct": 969,
+      "accepted": 128,
+      "accepted_correct": 128
+    },
+    "oc": {
+      "count": 1012,
+      "correct": 1010,
+      "accepted": 864,
+      "accepted_correct": 864
+    },
+    "ps": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "fa": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "pl": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1010,
+      "accepted_correct": 1010
+    },
+    "pt": {
+      "count": 1012,
+      "correct": 1005,
+      "accepted": 805,
+      "accepted_correct": 805
+    },
+    "pa": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "ro": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1009,
+      "accepted_correct": 1009
+    },
+    "ru": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 999,
+      "accepted_correct": 999
+    },
+    "sa": {
+      "count": 1012,
+      "correct": 1010,
+      "accepted": 1010,
+      "accepted_correct": 1010
+    },
+    "sr": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 953,
+      "accepted_correct": 953
+    },
+    "sn": {
+      "count": 1012,
+      "correct": 1010,
+      "accepted": 1001,
+      "accepted_correct": 1000
+    },
+    "sd": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "si": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "sk": {
+      "count": 1012,
+      "correct": 1010,
+      "accepted": 954,
+      "accepted_correct": 954
+    },
+    "sl": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 733,
+      "accepted_correct": 733
+    },
+    "so": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "es": {
+      "count": 1012,
+      "correct": 1009,
+      "accepted": 692,
+      "accepted_correct": 692
+    },
+    "su": {
+      "count": 1012,
+      "correct": 1005,
+      "accepted": 871,
+      "accepted_correct": 871
+    },
+    "sw": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1005,
+      "accepted_correct": 1005
+    },
+    "sv": {
+      "count": 1012,
+      "correct": 1008,
+      "accepted": 955,
+      "accepted_correct": 955
+    },
+    "tl": {
+      "count": 1012,
+      "correct": 1008,
+      "accepted": 994,
+      "accepted_correct": 993
+    },
+    "tg": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "ta": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "tt": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1000,
+      "accepted_correct": 1000
+    },
+    "te": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "th": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "bo": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "tr": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "tk": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "uk": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1009,
+      "accepted_correct": 1009
+    },
+    "ur": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "uz": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "vi": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "cy": {
+      "count": 1012,
+      "correct": 1011,
+      "accepted": 1011,
+      "accepted_correct": 1011
+    },
+    "yi": {
+      "count": 1012,
+      "correct": 1012,
+      "accepted": 1012,
+      "accepted_correct": 1012
+    },
+    "yo": {
+      "count": 1012,
+      "correct": 989,
+      "accepted": 935,
+      "accepted_correct": 934
+    }
+  }
+}

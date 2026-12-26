@@ -12,6 +12,7 @@ import customtkinter as ui
 import win32gui
 import win32process
 
+import lingual
 import studio
 from meeting import Meeting
 
@@ -60,6 +61,10 @@ def load():
 def decode(audio, lang, clean):
     if not len(audio) or np.max(np.abs(audio)) < 0.002:
         return ""
+    if profile.get("noise"):
+        from enhance import enhance
+
+        audio = enhance(audio)
     parts, _ = model.transcribe(
         audio,
         language=lang,
@@ -187,6 +192,10 @@ def settings():
         text="Stores the last 100 entries under your Windows account.\nSwitching off removes saved history on Save.",
         justify="left",
     ).pack(anchor="w", padx=12)
+    noise = tk.BooleanVar(value=profile.get("noise", False))
+    ui.CTkSwitch(
+        page, text="Reduce steady background noise (experimental)", variable=noise
+    ).pack(anchor="w", padx=12, pady=10)
     page = tabs.add("Models")
     speech = tk.StringVar(value=profile.get("speech", "base"))
     writer = tk.StringVar(
@@ -227,6 +236,7 @@ def settings():
         profile.update(
             updates,
             speech=speech.get(),
+            noise=noise.get(),
             writer=writer.get(),
             style=style_var.get(),
             keep=keep.get(),
@@ -352,8 +362,14 @@ def review(before, after, task, prefix, suffix, passage, name):
         if changes
         else "Check names, dates and meaning before applying."
     )
+    warning = lingual.drift(passage, after) if name else ""
+    if warning:
+        summary = warning + ("\n" + summary if changes else "")
     ui.CTkLabel(
-        d, text=summary, text_color="#a43c00" if changes else "#444746", wraplength=440
+        d,
+        text=summary,
+        text_color="#a43c00" if changes or warning else "#444746",
+        wraplength=440,
     ).pack(pady=(8, 0))
     original = ui.CTkTextbox(d, wrap="word", height=76, fg_color="#e1e9f5")
     original.pack(fill="x", padx=16, pady=(5, 0))
@@ -680,7 +696,20 @@ def poll():
                         + "\n".join(studio.COMMANDS),
                     )
             elif data:
-                text = studio.format_text(data, profile, style, tidy.get())
+                detected = lingual.confident(data)
+                selected = languages[language.get()]
+                use_english = (selected or detected) in (None, "en")
+                text = studio.format_text(
+                    data, profile, style, tidy.get() and use_english
+                )
+                if detected:
+                    hint.set(
+                        lingual.NAMES[detected]
+                        + " text   ·   "
+                        + style
+                        + "   ·   "
+                        + shortcut
+                    )
                 if text:
                     replace(text)
                     remember(text, style)
@@ -866,38 +895,64 @@ def main():
     controls = row(root, padx=26, pady=9)
     languages = {
         "Auto detect": None,
-        "English": "en",
-        "Hindi": "hi",
-        "Bengali": "bn",
-        "Spanish": "es",
-        "French": "fr",
-        "German": "de",
-        "Gujarati": "gu",
-        "Italian": "it",
-        "Japanese": "ja",
-        "Kannada": "kn",
-        "Malayalam": "ml",
-        "Marathi": "mr",
-        "Nepali": "ne",
-        "Punjabi": "pa",
-        "Tamil": "ta",
-        "Telugu": "te",
-        "Urdu": "ur",
+        **{label: code for code, label in lingual.NAMES.items() if code != "yue"},
     }
-    language = tk.StringVar(value="Auto detect")
-    ui.CTkOptionMenu(
+    language = tk.StringVar(value=profile.get("language", "Auto detect"))
+
+    def choose_language():
+        if state != "ready":
+            return
+        d = popup("Dictation language")
+        query = ui.CTkEntry(d, placeholder_text="Find a language by name or code")
+        query.pack(fill="x", padx=16, pady=12)
+        result = tk.Listbox(
+            d,
+            font=("Segoe UI", 12),
+            borderwidth=0,
+            highlightthickness=0,
+            selectbackground="#d3e3fd",
+            selectforeground="#041e49",
+            activestyle="none",
+        )
+        scrollbar = ui.CTkScrollbar(d, command=result.yview)
+        scrollbar.pack(side="right", fill="y")
+        result.configure(yscrollcommand=scrollbar.set)
+        result.pack(fill="both", expand=True, padx=(14, 0), pady=(0, 14))
+
+        def update(*args):
+            term = query.get().strip().casefold()
+            result.delete(0, "end")
+            for key, code in languages.items():
+                if term in key.casefold() or term == code:
+                    result.insert("end", key)
+            if result.size():
+                result.selection_set(0)
+
+        def pick(*args):
+            if result.curselection():
+                language.set(result.get(result.curselection()[0]))
+                profile["language"] = language.get()
+                persist()
+                d.destroy()
+
+        query.bind("<KeyRelease>", lambda e: update() if e.keysym != "Return" else None)
+        query.bind("<Return>", pick)
+        result.bind("<ButtonRelease-1>", pick)
+        result.bind("<Return>", pick)
+        update()
+        d.after(200, query.focus_set)
+
+    ui.CTkButton(
         controls,
-        variable=language,
-        values=list(languages),
-        fg_color="#d3e3fd",
-        text_color="#041e49",
-        dropdown_fg_color="white",
-        button_color="#d3e3fd",
-        button_hover_color="#c2d7f9",
-        corner_radius=17,
-        font=font(14),
+        textvariable=language,
+        command=choose_language,
         width=138,
         height=34,
+        corner_radius=17,
+        fg_color="#d3e3fd",
+        hover_color="#c2d7f9",
+        text_color="#041e49",
+        font=font(14),
     ).pack(side="left")
     tidy, paste = tk.BooleanVar(value=True), tk.BooleanVar(value=False)
     for var, title in [(paste, "Auto-paste"), (tidy, "Clean English")]:

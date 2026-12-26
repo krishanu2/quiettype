@@ -74,3 +74,11 @@ Run python -m unittest -v inside the configured environment. Tests use temporary
 Use short 16-bit PCM WAV files under 25 seconds with UTF-8 reference text, for example 01.wav and 01.txt. Run python benchmark.py PATH_TO_FOLDER. To compare with Wispr Flow, include 01.wispr.txt for every clip, using its output for the same audio. Keep these private files outside the source repository.
 
 The report measures normalized word error rate, clips flagged by the detail checker, and mean local decode time excluding model loading. It uses Standard style with English cleanup and your dictionary and snippets. It skips Wispr Flow unless every clip is paired. Use separate groups for names, amounts, noisy rooms, mixed languages and corrections. Keep a held-out set so tuning does not simply memorize the test. Check punctuation, meaning and time spent manually correcting each result separately.
+
+## Multilingual training
+
+Click the language control to search by language name or code. The choice persists locally. The installed Base and Small speech models offer 99 manual choices plus automatic detection. Accuracy varies by language. The text classifier also recognizes Cantonese, which has no dedicated token in these Whisper versions.
+
+A local classifier checks the language of longer transcripts. QuietType uses a confident result to guide AI edits, flag possible changes of language and avoid English cleanup on non-English text. Short, mixed and closely related languages can be ambiguous. Select a language manually if needed. Voice editing commands remain English.
+
+The experimental noise filter is available under Personalize → Preferences. Leave it off for normal dictation. See [training details, measured limitations and attribution](TRAINING.md). The two new trained artifacts are distributed under CC BY-SA 4.0. The MIT license applies to source code.

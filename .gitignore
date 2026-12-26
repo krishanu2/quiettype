@@ -3,3 +3,4 @@ __pycache__/
 *.wav
 .venv/
 .ruff_cache/
+flores.tar.gz
