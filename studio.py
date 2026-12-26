@@ -95,9 +95,20 @@ def context(hwnd):
     return "Standard"
 
 
+def apply_pack(text, profile):
+    from vocabulary import PACKS
+
+    pack = PACKS[profile.get("pack", "General")]
+    return substitute(text, "\n".join(k + "=" + v for k, v in pack.items()))
+
+
 def format_text(text, profile, style, clean=True):
     if clean and style != "Code":
         text = clean_text(text)
+        if profile.get("fluent"):
+            from vocabulary import fluent
+
+            text = fluent(text)
     if style == "Email":
         text = re.sub(
             r"^(Hi|Hello|Dear) ([\w'-]+)[,.]? +", r"\1 \2,\n\n", text, flags=re.I
@@ -111,6 +122,7 @@ def format_text(text, profile, style, clean=True):
     elif style == "Chat":
         text = text.removesuffix(".")
     text = substitute(text, profile["dictionary"])
+    text = apply_pack(text, profile)
     snippets = pairs(profile["snippets"])
     key = text.casefold().rstrip(".!?")
     return snippets[key] if key in snippets else substitute(text, profile["snippets"])

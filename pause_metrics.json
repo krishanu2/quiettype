@@ -1,0 +1,7 @@
+{
+  "train_windows": 5224,
+  "test_windows": 2892,
+  "quiet": 658,
+  "teacher_quiet": 958,
+  "agreed_quiet": 657
+}

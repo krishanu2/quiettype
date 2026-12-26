@@ -6,6 +6,8 @@ if errorlevel 1 goto failed
 if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" install_models.py
 if errorlevel 1 goto failed
+".venv\Scripts\python.exe" install_indic.py
+if errorlevel 1 goto failed
 echo Setup complete. Open Start QuietType.cmd.
 pause
 exit /b 0

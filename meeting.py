@@ -15,6 +15,7 @@ class Meeting:
         self.stop = threading.Event()
         self.jobs = queue.Queue(maxsize=16)
         self.last = None
+        self.live = False
         self.pa = None
 
     def start(self, sd):
@@ -77,7 +78,16 @@ class Meeting:
         stamp = 0
         try:
             while True:
-                final = self.stop.wait(25)
+                final = self.stop.wait(0.25 if self.live else 25)
+                if self.live and not final:
+                    elapsed = time.monotonic() - start - stamp
+                    if elapsed < 4:
+                        continue
+                    import pauses
+
+                    quiet = pauses.quiet(list(self.buffers["Mic"][0]))
+                    if not quiet and elapsed < 18:
+                        continue
                 if final:
                     self.close()
                 for name, (buf, rate) in self.buffers.items():

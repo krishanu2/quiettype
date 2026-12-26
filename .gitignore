@@ -4,3 +4,9 @@ __pycache__/
 .venv/
 .ruff_cache/
 flores.tar.gz
+*.parquet
+*.tar.gz
+*.gz
+*.onnx
+*.gguf
+speech-data/

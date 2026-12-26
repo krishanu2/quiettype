@@ -1,0 +1,62 @@
+{
+  "gu": {
+    "3": {
+      "words": 82,
+      "errors": 17
+    },
+    "12": {
+      "words": 241,
+      "errors": 55
+    }
+  },
+  "mr": {
+    "3": {
+      "words": 47,
+      "errors": 7
+    },
+    "12": {
+      "words": 204,
+      "errors": 39
+    }
+  },
+  "ta": {
+    "3": {
+      "words": 37,
+      "errors": 22
+    },
+    "12": {
+      "words": 216,
+      "errors": 68
+    }
+  },
+  "te": {
+    "3": {
+      "words": 47,
+      "errors": 3
+    },
+    "12": {
+      "words": 198,
+      "errors": 43
+    }
+  },
+  "hi": {
+    "3": {
+      "words": 93,
+      "errors": 6
+    },
+    "12": {
+      "words": 319,
+      "errors": 31
+    }
+  },
+  "bn": {
+    "3": {
+      "words": 63,
+      "errors": 6
+    },
+    "12": {
+      "words": 235,
+      "errors": 33
+    }
+  }
+}

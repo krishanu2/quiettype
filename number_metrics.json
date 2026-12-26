@@ -1,0 +1,21 @@
+{
+  "training_clips": 1502,
+  "normal": {
+    "total": 376,
+    "correct": 287,
+    "accepted": 305,
+    "accepted_correct": 262
+  },
+  "fast": {
+    "total": 376,
+    "correct": 255,
+    "accepted": 286,
+    "accepted_correct": 224
+  },
+  "noisy": {
+    "total": 376,
+    "correct": 276,
+    "accepted": 269,
+    "accepted_correct": 231
+  }
+}

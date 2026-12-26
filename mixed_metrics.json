@@ -1,0 +1,10 @@
+{
+  "train": 161,
+  "speakers": 23,
+  "terms": 20,
+  "test": 34,
+  "words": 401,
+  "errors": 221,
+  "adapted": 214,
+  "test_speakers": 17
+}

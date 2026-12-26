@@ -12,8 +12,10 @@ import customtkinter as ui
 import win32gui
 import win32process
 
+import indic
 import lingual
 import studio
+import vocabulary
 from meeting import Meeting
 
 os.environ["HF_HUB_OFFLINE"] = "1"
@@ -36,7 +38,7 @@ def listen_keys():
 
 
 def load():
-    global model, sd, np
+    global model, sd, np, loaded_size
     try:
         import numpy as np
         import sounddevice as sd
@@ -48,6 +50,7 @@ def load():
                 model = WhisperModel(
                     candidate, device="cpu", compute_type="int8", local_files_only=True
                 )
+                loaded_size = candidate
                 break
             except Exception:
                 continue
@@ -61,14 +64,47 @@ def load():
 def decode(audio, lang, clean):
     if not len(audio) or np.max(np.abs(audio)) < 0.002:
         return ""
+    if mode == "Command":
+        lang = "en"
+    if lang == "digits":
+        from spoken_numbers import recognize
+
+        return recognize(audio)
     if profile.get("noise"):
         from enhance import enhance
 
-        audio = enhance(audio)
+        audio = enhance(audio, real=True)
+    if lang == "regional":
+        if loaded_size != "base":
+            raise ValueError(
+                "India auto needs Whisper Base. Choose Base under Personalize → Models and restart."
+            )
+        from regional import detect
+
+        lang = detect(model, audio)
+    mixed = lang in ("hi-en", "bn-en")
+    if mixed:
+        lang = lang[:2]
+    if lang in ("hi", "bn", "gu", "mr", "ta", "te") and (
+        mixed or profile.get("specialists", True)
+    ):
+        if (indic.ROOT / (lang + ".onnx")).exists() and (
+            indic.ROOT / (lang + ".json")
+        ).exists():
+            result = indic.transcribe(audio, lang)
+            return vocabulary.mixed(result, lang) if mixed else result
+        if mixed:
+            raise ValueError("Install the regional models with install_indic.py.")
+    indic.release()
+    terms = list(studio.pairs(profile["dictionary"]).values())[:20]
+    terms += list(vocabulary.PACKS[profile.get("pack", "General")].values())
+    fast = profile.get("fast", False)
     parts, _ = model.transcribe(
         audio,
         language=lang,
-        beam_size=2,
+        beam_size=1 if fast else 2,
+        temperature=0 if fast else (0.0, 0.2, 0.4),
+        hotwords=", ".join(terms)[:250] if terms and mode != "Command" else None,
         vad_filter=True,
         condition_on_previous_text=False,
     )
@@ -76,6 +112,7 @@ def decode(audio, lang, clean):
     return result.strip()
 
 
+last_dictation = ""
 profile = studio.read()
 session = []
 undo_stack = []
@@ -99,6 +136,8 @@ def value():
 
 
 def replace(text):
+    global last_dictation
+    last_dictation = ""
     if value() and value() != text:
         undo_stack.append(value())
         del undo_stack[:-15]
@@ -143,6 +182,99 @@ def action(parent, title, fn, **opts):
     )
     btn.pack(**opts)
     return btn
+
+
+def speech_options():
+    if state != "ready":
+        return
+    d = popup("Speech options")
+    area = ui.CTkScrollableFrame(d, fg_color="white", corner_radius=16)
+    area.pack(fill="both", expand=True, padx=14, pady=12)
+    pack = tk.StringVar(value=profile.get("pack", "General"))
+    fast = tk.BooleanVar(value=profile.get("fast", False))
+    fluent = tk.BooleanVar(value=profile.get("fluent", False))
+    live = tk.BooleanVar(value=profile.get("live", True))
+    regional = tk.BooleanVar(value=profile.get("specialists", True))
+
+    def label(text):
+        ui.CTkLabel(
+            area,
+            text=text,
+            wraplength=400,
+            justify="left",
+            anchor="w",
+            text_color="#47566a",
+        ).pack(fill="x", padx=14, pady=5)
+
+    label("Vocabulary for dictation and meetings")
+    ui.CTkOptionMenu(area, variable=pack, values=list(vocabulary.PACKS)).pack(
+        anchor="w", padx=14, pady=4
+    )
+    label(
+        "Medical mode requires manual review. Always check specialist terms and numeric values."
+    )
+    for var, title in [
+        (regional, "Use Indian language specialists"),
+        (live, "Preview longer dictations after pauses"),
+        (fast, "Fast decoding for Whisper"),
+        (fluent, "Clean repeated English starts"),
+    ]:
+        ui.CTkSwitch(area, text=title, variable=var).pack(anchor="w", padx=14, pady=7)
+    label(
+        "Choose India auto in the language list for Bengali, English, Gujarati, Hindi, Marathi, Tamil and Telugu. Requires Whisper Base. Hinglish and Banglish convert selected loanwords into English script."
+    )
+
+    def apply():
+        if state != "ready":
+            return
+        profile.update(
+            pack=pack.get(),
+            fast=fast.get(),
+            live=live.get(),
+            specialists=regional.get(),
+            fluent=fluent.get(),
+        )
+        persist()
+        d.destroy()
+
+    action(d, "Save options", apply, pady=(0, 12))
+
+
+def learn():
+    if state != "ready":
+        return
+    pairs = vocabulary.changes(last_dictation, value()) if last_dictation else []
+    if not pairs:
+        messagebox.showinfo(
+            "Learn corrections",
+            "Dictate, correct a short word or phrase in Transcript, then choose Learn corrections. For numbers or longer changes, use Personalize → Dictionary.",
+        )
+        return
+    d = popup("Learn corrections")
+    ui.CTkLabel(
+        d,
+        text="Select only replacements you always want.\nSaved under Personalize → Dictionary.",
+        justify="left",
+    ).pack(pady=12)
+    area = ui.CTkScrollableFrame(d, fg_color="white")
+    area.pack(fill="both", expand=True, padx=14)
+    choices = []
+    for a, b in pairs:
+        choice = tk.BooleanVar(value=False)
+        ui.CTkCheckBox(area, text=a + "  →  " + b, variable=choice).pack(
+            anchor="w", padx=8, pady=9
+        )
+        choices.append((choice, a, b))
+
+    def save():
+        extra = [a + " = " + b for flag, a, b in choices if flag.get()]
+        if extra:
+            profile["dictionary"] = "\n".join([profile["dictionary"], *extra]).strip()
+            persist()
+            status.set("Dictionary updated")
+        d.destroy()
+
+    action(d, "Learn selected", save, pady=12)
 
 
 def settings():
@@ -233,6 +365,8 @@ def settings():
         except ValueError as error:
             messagebox.showerror("Check your entries", str(error), parent=d)
             return
+        if state != "ready":
+            return
         profile.update(
             updates,
             speech=speech.get(),
@@ -278,11 +412,13 @@ def history():
             ui.CTkLabel(area, text="No matching transcripts").pack(pady=20)
 
     def clear():
+        global last_dictation
         if messagebox.askyesno(
             "Clear history",
             "Delete saved and session history and undo entries?",
             parent=d,
         ):
+            last_dictation = ""
             session.clear()
             undo_stack.clear()
             profile["history"] = []
@@ -326,6 +462,7 @@ def suggest(before, passage, task, prefix, suffix, name):
 
     def run():
         try:
+            indic.release()
             result = studio.writer(passage, task, style, name)
             events.put(
                 ("suggestion", (before, result, task, prefix, suffix, passage, name))
@@ -408,6 +545,7 @@ def tools_menu():
     for task in [*studio.TASKS, "Uppercase", "Lowercase", "Undo"]:
         menu.add_command(label=task, command=lambda t=task: rewrite(t))
     menu.add_separator()
+    menu.add_command(label="Learn corrections…", command=learn)
     menu.add_command(label="Export text…", command=export)
     menu.tk_popup(root.winfo_pointerx(), root.winfo_pointery())
 
@@ -571,7 +709,14 @@ def toggle(window=None):
     if state == "ready":
         fragments = []
         notice = ""
-        target = focus_id(window) if paste.get() and mode == "Dictate" else None
+        safe_to_insert = (
+            profile.get("pack") != "Medical" and languages[language.get()] != "digits"
+        )
+        target = (
+            focus_id(window)
+            if paste.get() and mode == "Dictate" and safe_to_insert
+            else None
+        )
         style = (
             studio.context(window)
             if profile["style"] == "Automatic"
@@ -588,7 +733,15 @@ def toggle(window=None):
                 )
                 if answer is None:
                     return
+            if mode == "Meeting" and languages[language.get()] == "digits":
+                status.set("Choose a meeting language first")
+                return
             meeting = Meeting(decode, languages[language.get()], events.put, answer)
+            meeting.live = (
+                mode == "Dictate"
+                and profile.get("live", True)
+                and languages[language.get()] != "digits"
+            )
             meeting.start(sd)
             if mode == "Meeting":
                 replace("")
@@ -633,7 +786,7 @@ def change_mode(new):
 
 
 def poll():
-    global meeting, notice, badge, target
+    global meeting, notice, badge, target, last_dictation
     while not events.empty():
         kind, data = events.get()
         if kind == "toggle":
@@ -651,10 +804,12 @@ def poll():
             review(*data)
         elif kind == "segment":
             if mode == "Meeting":
-                editor.insert("end", data)
+                editor.insert("end", studio.apply_pack(data, profile))
                 editor.see("end")
             else:
                 fragments.append(data.split("   ", 1)[1].strip())
+                if mode == "Dictate" and state == "recording":
+                    hint.set("… " + " ".join(fragments)[-52:])
         elif kind == "notice":
             notice = data
         elif kind == "finished":
@@ -676,7 +831,7 @@ def poll():
                 events.put(("text", " ".join(fragments)))
             if notice:
                 target = None
-                messagebox.showwarning("Partial recording", notice)
+                messagebox.showwarning("Recording issue", notice)
         elif kind == "text":
             change(
                 "ready",
@@ -712,6 +867,7 @@ def poll():
                     )
                 if text:
                     replace(text)
+                    last_dictation = text
                     remember(text, style)
                     if target:
                         deliver()
@@ -808,6 +964,7 @@ def main():
     session[:] = profile["history"].copy()
     action(top, "Personalize", settings, side="left", padx=(24, 6))
     action(top, "History", history, side="left")
+    action(top, "Speech", speech_options, side="left", padx=6)
     modes = ui.CTkSegmentedButton(
         root,
         values=["Dictate", "Meeting", "Command"],
@@ -895,6 +1052,10 @@ def main():
     controls = row(root, padx=26, pady=9)
     languages = {
         "Auto detect": None,
+        "India auto": "regional",
+        "Hinglish": "hi-en",
+        "Banglish": "bn-en",
+        "Numbers 1–10": "digits",
         **{label: code for code, label in lingual.NAMES.items() if code != "yue"},
     }
     language = tk.StringVar(value=profile.get("language", "Auto detect"))
@@ -930,7 +1091,17 @@ def main():
 
         def pick(*args):
             if result.curselection():
+                if state != "ready":
+                    return
                 language.set(result.get(result.curselection()[0]))
+                if language.get() == "Numbers 1–10":
+                    hint.set("Practice only   ·   Say one English number from 1 to 10")
+                elif language.get() == "India auto":
+                    hint.set(
+                        "Bengali · English · Gujarati · Hindi · Marathi · Tamil · Telugu"
+                    )
+                else:
+                    hint.set(shortcut + "   ·   Press to start or stop")
                 profile["language"] = language.get()
                 persist()
                 d.destroy()

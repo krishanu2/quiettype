@@ -8,16 +8,29 @@ Local voice dictation, writing assistance and meeting transcription. QuietType i
 
 On a configured laptop, double-click **Start QuietType.cmd**. Keep the launcher open while using QuietType. If you already have an older window open, close it before restarting. Use one instance at a time.
 
-For a new installation, extract the source ZIP and install 64-bit Python 3.13 from python.org with Tk and the Python launcher. Double-click **Setup.cmd** once. It creates a local virtual environment and downloads roughly 3 GB of models plus dependencies. Alternatively run these commands in the extracted folder.
+For a new installation, extract the source ZIP and install 64-bit Python 3.13 from python.org with Tk and the Python launcher. Double-click **Setup.cmd** once. It creates a local virtual environment and downloads roughly 6 GB of models plus dependencies. Alternatively run these commands in the extracted folder.
 
 ~~~powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe install_models.py
+.\.venv\Scripts\python.exe install_indic.py
 .\.venv\Scripts\python.exe quiettype.py
 ~~~
 
 The pinned llama-cpp-python wheel targets CPython 3.13 on Windows x64. Allow microphone access for desktop apps in Windows Settings. Use your default microphone with 16 kHz mono input support. Some systems require the Microsoft Visual C++ 2015–2022 x64 runtime.
+
+## Real speech edition
+
+- For one language, click **Auto detect** and choose Bengali, Gujarati, Hindi, Marathi, Tamil or Telugu. These selections use separate local IndicConformer speech models by default. Cold starts and switching languages can take several seconds. The model may produce text without punctuation.
+- For switching languages between utterances, choose **India auto** with Whisper Base. It selects one of those six languages or English for each batch. For other languages, use the ordinary Auto detect option. The regional classifier is closed-set.
+- **Hinglish** and **Banglish** use Hindi or Bengali recognition and convert selected borrowed words to English spelling. They cannot reliably capture arbitrary English sentences.
+- In **Speech**, choose a vocabulary pack, enable faster decoding or turn on repeated-start cleanup. Vocabulary packs use a small list of hints and replacements. Medical mode disables automatic insertion. Check all numbers, negatives and terms.
+- Correct the latest dictation in the editor, select **Edit → Learn corrections**, then check the replacements you want to save. Remove them from **Personalize → Dictionary**. This stores only approved phrase pairs. It does not tune voice weights.
+- Longer dictations show a short preview after pauses. Processing starts after four seconds when a pause is detected, with an 18-second maximum chunk. The final result replaces the editor when recording stops. Disable preview under Speech for 25-second batches.
+- **Numbers 1–10** is a separate Indian-English experiment for a single spoken number per recording. It never auto-pastes. Unrelated speech can be mistaken for a number.
+
+Read [real speech results and dataset credits](REAL_SPEECH.md) for the model comparisons, limitations and reproduction commands.
 
 ## Dictate
 
@@ -81,4 +94,4 @@ Click the language control to search by language name or code. The choice persis
 
 A local classifier checks the language of longer transcripts. QuietType uses a confident result to guide AI edits, flag possible changes of language and avoid English cleanup on non-English text. Short, mixed and closely related languages can be ambiguous. Select a language manually if needed. Voice editing commands remain English.
 
-The experimental noise filter is available under Personalize → Preferences. Leave it off for normal dictation. See [training details, measured limitations and attribution](TRAINING.md). The two new trained artifacts are distributed under CC BY-SA 4.0. The MIT license applies to source code.
+The experimental noise filter is available under Personalize → Preferences. Leave it off for normal dictation. See [training details, measured limitations and attribution](TRAINING.md). Model terms are listed in the training reports. The MIT license applies to source code.

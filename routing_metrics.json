@@ -1,0 +1,30 @@
+{
+  "bn": {
+    "words": 63,
+    "errors": 26
+  },
+  "en": {
+    "words": 73,
+    "errors": 9
+  },
+  "gu": {
+    "words": 82,
+    "errors": 17
+  },
+  "hi": {
+    "words": 93,
+    "errors": 6
+  },
+  "mr": {
+    "words": 47,
+    "errors": 18
+  },
+  "ta": {
+    "words": 37,
+    "errors": 22
+  },
+  "te": {
+    "words": 47,
+    "errors": 21
+  }
+}

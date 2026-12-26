@@ -1,0 +1,59 @@
+{
+  "train": 336,
+  "bn": {
+    "n": 12,
+    "whisper": 8,
+    "regional": 10,
+    "words": 63,
+    "base_errors": 127,
+    "regional_errors": 123
+  },
+  "en": {
+    "n": 12,
+    "whisper": 12,
+    "regional": 12,
+    "words": 73,
+    "base_errors": 9,
+    "regional_errors": 9
+  },
+  "gu": {
+    "n": 12,
+    "whisper": 1,
+    "regional": 11,
+    "words": 82,
+    "base_errors": 86,
+    "regional_errors": 86
+  },
+  "hi": {
+    "n": 12,
+    "whisper": 10,
+    "regional": 10,
+    "words": 93,
+    "base_errors": 98,
+    "regional_errors": 98
+  },
+  "mr": {
+    "n": 12,
+    "whisper": 5,
+    "regional": 9,
+    "words": 47,
+    "base_errors": 49,
+    "regional_errors": 49
+  },
+  "ta": {
+    "n": 12,
+    "whisper": 6,
+    "regional": 11,
+    "words": 37,
+    "base_errors": 53,
+    "regional_errors": 52
+  },
+  "te": {
+    "n": 12,
+    "whisper": 9,
+    "regional": 9,
+    "words": 47,
+    "base_errors": 58,
+    "regional_errors": 60
+  }
+}
