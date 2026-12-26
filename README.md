@@ -18,3 +18,5 @@ clipboard and sends Ctrl+V. Windows clipboard history or sync may keep copies.
 Avoid sensitive fields and terminals. Elevated apps may reject simulated input.
 Copy text manually if needed. The app does not save audio or transcripts to disk.
 Close the window to exit. Only open one instance.
+
+![QuietType window](preview.png)

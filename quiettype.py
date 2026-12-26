@@ -89,8 +89,9 @@ def change(mode, message):
     state = mode
     status.set(message)
     active = mode == "recording"
-    button.configure(text="Stop recording" if active else "Start recording",
-                     fg_color="#ffad94" if active else mint,
+    button.configure(text="",
+                     image=icons[active], fg_color="#b3261e" if active else mint,
+                     hover_color="#921a14" if active else "#0842a0",
                      state="normal" if mode in ("ready", "recording") else "disabled")
 
 
@@ -122,7 +123,7 @@ def poll():
         elif kind == "status":
             status.set(data)
         elif kind == "ready":
-            change("ready", "Ready for dictation")
+            change("ready", "Tap the mic to speak")
         elif kind == "error":
             change("ready" if "model" in globals() else "failed", data)
         elif kind == "text":
@@ -142,19 +143,19 @@ def poll():
 
 def main():
     import customtkinter as ui
-    import math
-    global root, editor, status, hint, button, language, tidy, paste, languages, mint
-    ui.set_appearance_mode("dark")
-    bg, panel, mint, muted = "#121418", "#1d2026", "#bafa9b", "#aab1bb"
+
+    global icons, root, editor, status, hint, button, language, tidy, paste, languages, mint
+    ui.set_appearance_mode("light")
+    bg, panel, mint, muted = "#f0f4f9", "#ffffff", "#0b57d0", "#444746"
     root = ui.CTk(fg_color=bg)
     root.title("QuietType")
     area = wt.RECT()
     win.SystemParametersInfoW(48, 0, ct.byref(area), 0)
     scale = win.GetDpiForWindow(wt.HWND(root.winfo_id())) / 96 or 1
-    height = max(480, min(520, int((area.bottom-area.top-80)/scale)))
+    height = max(480, min(550, int((area.bottom-area.top-80)/scale)))
     x = max(0, int((area.right-area.left-660*scale)/2))
     y = max(0, int((area.bottom-area.top-height*scale-40)/2))
-    root.geometry(f"660x{height}+{x}+10")
+    root.geometry(f"660x{height}+{x}+{y}")
     root.minsize(570, 480)
 
     def font(size, bold=False):
@@ -171,65 +172,81 @@ def main():
     top = row(root, padx=26, pady=(18,14))
     logo = tk.Canvas(top, width=36, height=34, bg=bg, highlightthickness=0)
     logo.pack(side="left")
-    for i, v in enumerate([5, 10, 15, 8, 4]):
-        logo.create_line(3+i*6,17-v,3+i*6,17+v,fill=mint,width=4,capstyle="round")
-    label(top,"QuietType",23,"#f5f6f1",True).pack(side="left")
-    label(top,"●   On device",13,mint).pack(side="right")
-    label(top,"Whisper Base    /    ",13).pack(side="right")
+    for i, v in enumerate([6, 13, 9, 5]):
+        logo.create_line(4+i*8,17-v,4+i*8,17+v,fill=["#4285f4","#ea4335","#fbbc04","#34a853"][i],width=6,capstyle="round")
+    label(top,"QuietType",23,"#1f1f1f",True).pack(side="left")
+    label(top,"●   On device",13,"#137333").pack(side="right")
+
     status = tk.StringVar()
     hint = tk.StringVar(value=shortcut + "   ·   Press to start or stop")
-    deck = row(root,panel,padx=22)
-    label(deck,"",17,"#fafbf8",True,textvariable=status,wraplength=480).pack(pady=(14,0))
-    wave = tk.Canvas(deck,height=78,background=panel,highlightthickness=0)
-    wave.pack(fill="x",padx=24,pady=4)
+    deck = row(root,padx=22)
+    label(deck,"",24,"#1f1f1f",False,textvariable=status,wraplength=505).pack(pady=(0,10))
+    wave = tk.Canvas(deck,height=36,background=bg,highlightthickness=0)
+
     levels = [0.0]*160
 
     def draw():
         w, mid = wave.winfo_width(), wave.winfo_height()/2
         wave.delete("all")
         live = state == "recording"
+        if not live:
+            wave.pack_forget()
+            root.after(150,draw)
+            return
+        if not wave.winfo_manager():
+            wave.pack(fill="x",padx=56,pady=2)
         if live:
             levels.append(min(1,float(np.max(np.abs(frames[-1])))*7) if frames else 0)
             levels.pop(0)
         count = max(2,w//7-1)
         for i in range(count):
-            x = i/(count-1)
-            h = math.exp(-((x-.5)*4.5)**2)*(.18+.82*math.sin(19*x+1)**2)*(.42+.58*abs(math.sin(i*5)))
-            if live:
-                h = levels[-min(160,count-i)]
+
+            h = levels[-min(160,count-i)]
             px = w/2+(i-(count-1)/2)*7
             length = 1+h*(mid-4)
-            shade = "#ff977e" if live else (mint if .32<x<.68 else "#638573" if .17<x<.83 else "#404b49")
+            shade = "#1a73e8"
             wave.create_line(px,mid-length,px,mid+length,width=3,fill=shade,capstyle="round")
         root.after(65 if live else 300,draw)
 
-    button = ui.CTkButton(deck,command=toggle,width=206,height=44,corner_radius=22,
-                          hover_color="#daffbe",text_color=bg,text_color_disabled="#405039",font=font(16,True))
+    from PIL import Image, ImageDraw
+    icons = []
+    for stopped in (False, True):
+        icon = Image.new("RGBA", (160,160))
+        pen = ImageDraw.Draw(icon)
+        if stopped:
+            pen.rounded_rectangle((39,39,121,121),12,fill="white")
+        else:
+            pen.rounded_rectangle((57,12,103,96),23,fill="white")
+            pen.arc((37,29,123,119),0,180,fill="white",width=10)
+            pen.line((80,116,80,144),fill="white",width=10)
+        icons.append(ui.CTkImage(light_image=icon,size=(36,36)))
+    button = ui.CTkButton(deck,command=toggle,width=76,height=76,corner_radius=19,
+                          text="",image=icons[0],fg_color=mint,background_corner_colors=(bg,bg,bg,bg))
     button.pack()
-    label(deck,"",13,textvariable=hint).pack(pady=(4,12))
+    label(deck,"",13,textvariable=hint).pack(pady=(7,0))
     controls = row(root,padx=26,pady=16)
     languages = {"Auto detect":None,"English":"en","Hindi":"hi","Bengali":"bn","Spanish":"es","French":"fr"}
     language = tk.StringVar(value="Auto detect")
-    ui.CTkOptionMenu(controls,variable=language,values=list(languages),fg_color=panel,
-                     button_color="#30343b",button_hover_color="#434951",font=font(14),
+    ui.CTkOptionMenu(controls,variable=language,values=list(languages),fg_color="#d3e3fd",text_color="#041e49",dropdown_fg_color="white",
+                     button_color="#d3e3fd",button_hover_color="#c2d7f9",corner_radius=17,font=font(14),
                      width=138,height=34).pack(side="left")
     tidy, paste = tk.BooleanVar(value=True), tk.BooleanVar(value=False)
     for var,title in [(paste,"Auto-paste"),(tidy,"Clean English")]:
         ui.CTkSwitch(controls,text=title,variable=var,font=font(14),progress_color=mint,
-                     button_color="#f9faf9",switch_width=39,switch_height=21).pack(side="right",padx=(15,0))
+                     fg_color="#747775",button_color="#ffffff",switch_width=39,switch_height=21).pack(side="right",padx=(15,0))
     paper = ui.CTkFrame(root,fg_color=panel,corner_radius=18)
     paper.pack(fill="both",expand=True,padx=22,pady=(0,22))
     bar = row(paper,padx=18,pady=(12,4))
-    label(bar,"Transcript",16,"white",True).pack(side="left")
+    label(bar,"Transcript",16,"#202124",True).pack(side="left")
     words = tk.StringVar(value="0 words")
     label(bar,"",13,textvariable=words).pack(side="left",padx=12)
-    for title, action, color in [("Copy text",copy,"#353b44"),("Clear",lambda:editor.delete("1.0","end"),"transparent")]:
-        ui.CTkButton(bar,text=title,command=action,fg_color=color,hover_color="#444952",
-                     width=82,height=32,corner_radius=9,font=font(14)).pack(side="right")
-    editor = ui.CTkTextbox(paper,wrap="word",fg_color=panel,text_color="#f6f4ed",
+    for title, action, color in [("Copy text",copy,"#d3e3fd"),("Clear",lambda:editor.delete("1.0","end"),"transparent")]:
+        ui.CTkButton(bar,text=title,command=action,fg_color=color,hover_color="#c2d7f9",text_color=mint,
+                     width=82,height=34,corner_radius=17,font=font(14)).pack(side="right")
+    editor = ui.CTkTextbox(paper,wrap="word",fg_color=panel,text_color="#202124",
                            font=font(18),height=60,undo=False)
     editor.pack(fill="both",expand=True,padx=13,pady=(0,12))
-    placeholder = label(editor,"Your words will appear here.",17,"#959eab")
+    placeholder = label(editor,"Your words will appear here.",17,"#676b70")
     placeholder.place(x=7,y=3)
     placeholder.bind("<Button-1>",lambda _:editor.focus_set())
 
