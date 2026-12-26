@@ -15,6 +15,8 @@ import win32process
 import studio
 from meeting import Meeting
 
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
 win = ct.windll.user32
 win.GetForegroundWindow.restype = wt.HWND
 win.GetAncestor.restype = wt.HWND
@@ -40,13 +42,16 @@ def load():
         from faster_whisper import WhisperModel
 
         size = profile.get("speech", "base")
-        try:
-            model = WhisperModel(
-                size, device="cpu", compute_type="int8", local_files_only=True
-            )
-        except Exception:
-            events.put(("status", "Downloading speech model…"))
-            model = WhisperModel(size, device="cpu", compute_type="int8")
+        for candidate in dict.fromkeys([size, "base", "small"]):
+            try:
+                model = WhisperModel(
+                    candidate, device="cpu", compute_type="int8", local_files_only=True
+                )
+                break
+            except Exception:
+                continue
+        else:
+            raise RuntimeError("Cannot load cached Whisper models. Run Setup.cmd.")
         events.put(("ready", None))
     except Exception as error:
         events.put(("error", str(error)))
@@ -184,7 +189,11 @@ def settings():
     ).pack(anchor="w", padx=12)
     page = tabs.add("Models")
     speech = tk.StringVar(value=profile.get("speech", "base"))
-    quality = tk.BooleanVar(value=profile.get("quality", True))
+    writer = tk.StringVar(
+        value=profile.get(
+            "writer", "Auto" if profile.get("quality", True) else "Qwen 0.5B"
+        )
+    )
     ui.CTkLabel(
         page, text="Multilingual speech recognition", font=("Segoe UI", 16, "bold")
     ).pack(anchor="w", padx=12, pady=10)
@@ -198,14 +207,14 @@ def settings():
     ui.CTkLabel(
         page, text="Local writing assistant", font=("Segoe UI", 16, "bold")
     ).pack(anchor="w", padx=12, pady=10)
-    ui.CTkSwitch(page, text="Use Qwen 1.5B (1.12 GB)", variable=quality).pack(
+    ui.CTkOptionMenu(page, variable=writer, values=["Auto", *studio.available()]).pack(
         anchor="w", padx=12, pady=4
     )
     ui.CTkLabel(
         page,
-        text="Turn off for Qwen 0.5B (491 MB). Models download once\non first use. Restart after changing the speech model.",
+        text="Auto uses Llama for tone and summaries, Qwen for edits.\nOffline only. Restart after changing speech models.",
         justify="left",
-    ).pack(anchor="w", padx=12, pady=5)
+    ).pack(anchor="w", padx=12, pady=4)
 
     def apply():
         updates = {k: v.get("1.0", "end-1c") for k, v in fields.items()}
@@ -218,7 +227,7 @@ def settings():
         profile.update(
             updates,
             speech=speech.get(),
-            quality=quality.get(),
+            writer=writer.get(),
             style=style_var.get(),
             keep=keep.get(),
             history=session.copy() if keep.get() else [],
@@ -297,27 +306,19 @@ def rewrite(task):
     if not passage.strip():
         status.set("Add a transcript first")
         return
-    quality = profile.get("quality", True)
-    local = studio.writer_path(quality).exists() or task in (
-        "Actions",
-        "Uppercase",
-        "Lowercase",
-    )
-    change("busy", "Editing locally…" if local else "Downloading writing model…")
+    suggest(before, passage, task, prefix, suffix, studio.choose(profile, task))
+
+
+def suggest(before, passage, task, prefix, suffix, name):
+    if task in ("Uppercase", "Lowercase", "Actions"):
+        name = None
+    change("busy", f"Editing with {name}…" if name else "Editing locally…")
 
     def run():
         try:
+            result = studio.writer(passage, task, style, name)
             events.put(
-                (
-                    "suggestion",
-                    (
-                        before,
-                        studio.writer(passage, task, style, quality),
-                        task,
-                        prefix,
-                        suffix,
-                    ),
-                )
+                ("suggestion", (before, result, task, prefix, suffix, passage, name))
             )
         except Exception as error:
             events.put(("error", str(error)))
@@ -325,12 +326,39 @@ def rewrite(task):
     threading.Thread(target=run, daemon=True).start()
 
 
-def review(before, after, task, prefix, suffix):
+def review(before, after, task, prefix, suffix, passage, name):
     change("ready", "Review your suggestion")
     d = popup(task + "   ·   Review suggestion")
+    if name:
+        tools = ui.CTkFrame(d, fg_color="transparent")
+        tools.pack(fill="x", padx=16, pady=(12, 0))
+        ui.CTkLabel(tools, text=name + "   ·   Try another model").pack(side="left")
+
+        def retry(other):
+            if state == "ready" and before == value():
+                if box.get("1.0", "end-1c") != after and not messagebox.askyesno(
+                    "Discard edits?", "Replace this edited suggestion?", parent=d
+                ):
+                    return
+                d.destroy()
+                suggest(before, passage, task, prefix, suffix, other)
+
+        for other in studio.available():
+            if other != name:
+                action(tools, other, lambda n=other: retry(n), side="right", padx=3)
+    changes = studio.changed_details(passage, after, profile["dictionary"])
+    summary = (
+        "Check changed details: " + ", ".join(changes)[:105]
+        if changes
+        else "Check names, dates and meaning before applying."
+    )
     ui.CTkLabel(
-        d, text="Check names, dates and meaning before applying.", text_color="#444746"
-    ).pack(pady=(12, 0))
+        d, text=summary, text_color="#a43c00" if changes else "#444746", wraplength=440
+    ).pack(pady=(8, 0))
+    original = ui.CTkTextbox(d, wrap="word", height=76, fg_color="#e1e9f5")
+    original.pack(fill="x", padx=16, pady=(5, 0))
+    original.insert("1.0", passage)
+    original.configure(state="disabled")
     box = ui.CTkTextbox(d, wrap="word", font=("Segoe UI", 16))
     box.pack(fill="both", expand=True, padx=16, pady=16)
     box.insert("1.0", after)

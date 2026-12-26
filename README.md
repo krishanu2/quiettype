@@ -8,11 +8,12 @@ Local voice dictation, writing assistance and meeting transcription. QuietType i
 
 On a configured laptop, double-click **Start QuietType.cmd**. Keep the launcher open while using QuietType. If you already have an older window open, close it before restarting. Use one instance at a time.
 
-For a new installation, extract the source ZIP and install 64-bit Python 3.13 from python.org with Tk and the Python launcher. Double-click **Setup.cmd** once. It creates a local virtual environment. Alternatively run these commands in the extracted folder.
+For a new installation, extract the source ZIP and install 64-bit Python 3.13 from python.org with Tk and the Python launcher. Double-click **Setup.cmd** once. It creates a local virtual environment and downloads roughly 3 GB of models plus dependencies. Alternatively run these commands in the extracted folder.
 
 ~~~powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe install_models.py
 .\.venv\Scripts\python.exe quiettype.py
 ~~~
 
@@ -52,10 +53,13 @@ The transcript updates in roughly 25-second batches plus processing time. Labels
 
 ## Models and privacy
 
-Under **Personalize → Models**, select multilingual Whisper Base (default) or Small, then restart to switch speech models. Choose Qwen2.5 Instruct 1.5B (default) or 0.5B for local AI edits. Models download on first use. Keep them cached for offline use. The first AI edit may take time on a low-memory CPU. No paid API keys are needed.
+Under **Personalize → Models**, select multilingual Whisper Base (default) or Small, then restart to switch speech models. Auto uses Qwen 1.5B for grammar, shortening and spoken corrections, and Llama 3.2 1B for summaries and tone. You can select a specific installed writer, including the smaller Qwen 0.5B. Each review shows the source and a suggestion. Try a different model from there to regenerate from the original. Only one writer runs at a time. Missing writers fall back to another installed model. The app uses local files only. Run Setup.cmd to provision or repair missing files.
+
+Review highlights some changed numbers, currency symbols, English dates, negations and dictionary terms. This is a heuristic. Reordered facts, amounts written in words and other languages can escape detection.
 
 - [Whisper Base](https://huggingface.co/Systran/faster-whisper-base) and [Small](https://huggingface.co/Systran/faster-whisper-small) use the Hugging Face cache.
 - [Qwen 1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF) and [0.5B](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) use Q4_K_M files in %LOCALAPPDATA%\QuietType. The app verifies new downloads against pinned SHA-256 hashes.
+- [Llama 3.2 1B Instruct](https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF) by Meta, quantized by bartowski, runs via llama.cpp. Built with Llama. [Llama 3.2 Community License](https://huggingface.co/meta-llama/Llama-3.2-1B-Instruct/blob/main/LICENSE.txt). Model weights are downloaded separately and are outside the app’s MIT license.
 - Speech and writing run locally. The app does not save raw audio. The most recent 100 transcripts remain in session history. Persistent history is off by default. Enable it under Preferences to include the current session. History, preferences and phrase mappings saved to profile.dat use Windows DPAPI for the signed-in account. Programs running as that user may also access them.
 - **Clear** empties the editor. **History → Clear history** removes saved and session history and the undo stack. It leaves the current editor contents, exports and Windows clipboard alone.
 - Single-line printable text uses Windows Unicode input. Multiline paste uses the clipboard and attempts to restore plain text after 850 ms, skipping rich clipboards. Windows clipboard history and sync may retain copies. Direct input may fail in elevated apps, terminals or custom editors. Window and control checks cannot reliably distinguish fields in a browser. Avoid passwords, terminals and sensitive destinations. Use manual Copy text if needed.
@@ -63,3 +67,10 @@ Under **Personalize → Models**, select multilingual Whisper Base (default) or 
 ## Tests
 
 Run python -m unittest -v inside the configured environment. Tests use temporary storage and simulated audio sources. This release has not undergone a security audit. The MIT license covers QuietType code. Third-party libraries and model weights retain their respective licenses.
+
+
+## Compare transcription quality
+
+Use short 16-bit PCM WAV files under 25 seconds with UTF-8 reference text, for example 01.wav and 01.txt. Run python benchmark.py PATH_TO_FOLDER. To compare with Wispr Flow, include 01.wispr.txt for every clip, using its output for the same audio. Keep these private files outside the source repository.
+
+The report measures normalized word error rate, clips flagged by the detail checker, and mean local decode time excluding model loading. It uses Standard style with English cleanup and your dictionary and snippets. It skips Wispr Flow unless every clip is paired. Use separate groups for names, amounts, noisy rooms, mixed languages and corrections. Keep a held-out set so tuning does not simply memorize the test. Check punctuation, meaning and time spent manually correcting each result separately.

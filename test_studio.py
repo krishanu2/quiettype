@@ -11,6 +11,36 @@ from meeting import Meeting
 
 
 class TestStudio(unittest.TestCase):
+    def test_score(self):
+        from benchmark import errors, words
+
+        self.assertEqual(errors(words("Hello, Nina."), words("hello nina")), 0)
+        self.assertEqual(errors(words("one two three"), words("two four")), 2)
+
+    def test_number_equivalence(self):
+        self.assertFalse(studio.changed_details("five on Friday", "5 on Friday"))
+        self.assertTrue(studio.changed_details("five on Friday", "6 on Friday"))
+
+    def test_detail_warning(self):
+        diff = studio.changed_details(
+            "Sam will not pay 300 on Friday", "Sam pays 400 on Monday"
+        )
+        self.assertEqual(set(diff), {"300", "400", "friday", "monday", "not"})
+        self.assertEqual(
+            studio.changed_details("QuietType", "quiet type", "quiet type = QuietType"),
+            ["quiettype"],
+        )
+
+    def test_routing(self):
+        with patch.object(studio, "available", return_value=list(studio.WRITERS)):
+            self.assertEqual(studio.choose({}, "Grammar"), "Qwen 1.5B")
+            self.assertEqual(studio.choose({}, "Summary"), "Llama 3.2 1B")
+            self.assertEqual(
+                studio.choose({"writer": "Qwen 0.5B"}, "Summary"), "Qwen 0.5B"
+            )
+        with patch.object(studio, "available", return_value=["Qwen 0.5B"]):
+            self.assertEqual(studio.choose({}, "Grammar"), "Qwen 0.5B")
+
     def test_history(self):
         with (
             tempfile.TemporaryDirectory() as directory,

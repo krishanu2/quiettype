@@ -1,19 +1,12 @@
 """Local writing, personalization and Windows storage."""
 
-import hashlib
 import json
 import os
 import re
 from pathlib import Path
-from urllib.request import urlopen
 
 HOME = Path(os.environ["LOCALAPPDATA"]) / "QuietType"
 MODEL = HOME / "writer.gguf"
-SHA = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
-URL = (
-    "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/"
-    "9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf"
-)
 
 
 def save(data):
@@ -151,8 +144,56 @@ def command(text):
     return COMMANDS.get(key)
 
 
-def writer_path(quality):
-    return HOME / "pro.gguf" if quality else MODEL
+WRITERS = {
+    "Qwen 1.5B": ("pro.gguf", "chatml"),
+    "Llama 3.2 1B": ("llama.gguf", "llama-3"),
+    "Qwen 0.5B": ("writer.gguf", "chatml"),
+}
+
+
+def available():
+    return [
+        name for name, (filename, _) in WRITERS.items() if (HOME / filename).is_file()
+    ]
+
+
+def choose(profile, task):
+    names = available()
+    preferred = profile.get(
+        "writer", "Auto" if profile.get("quality", True) else "Qwen 0.5B"
+    )
+    if preferred in names:
+        return preferred
+    if task in ("Summary", "Formal", "Casual") and "Llama 3.2 1B" in names:
+        return "Llama 3.2 1B"
+    return names[0] if names else None
+
+
+NUMBER_WORDS = {
+    word: str(i)
+    for i, word in enumerate(
+        "zero one two three four five six seven eight nine ten".split()
+    )
+}
+
+
+def changed_details(before, after, dictionary=""):
+    from collections import Counter
+
+    pattern = r"\d+(?:[.,:/-]\d+)*|\b(?:am|pm|monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|today|yesterday|january|february|march|april|may|june|july|august|september|october|november|december|zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|not|never)\b|[₹$€£%]"
+
+    def extract(text):
+        tokens = re.findall(pattern, text.casefold())
+        for term in set(pairs(dictionary).values()):
+            tokens.extend(
+                re.findall(
+                    r"(?<!\w)" + re.escape(term.casefold()) + r"(?!\w)", text.casefold()
+                )
+            )
+        return Counter(NUMBER_WORDS.get(t, t) for t in tokens)
+
+    a, b = extract(before), extract(after)
+    return list(dict.fromkeys([*(a - b), *(b - a)]))
 
 
 def actions(text):
@@ -166,31 +207,20 @@ def actions(text):
     )
 
 
-def writer(text, task, style="Standard", quality=True):
+def writer(text, task, style="Standard", name=None):
     if task == "Actions":
         return actions(text)
-    path = writer_path(quality)
-    url, sha = URL, SHA
-    if quality:
-        url = (
-            "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/"
-            "91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf"
-        )
-        sha = "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
     if task in ("Uppercase", "Lowercase"):
         return text.upper() if task == "Uppercase" else text.lower()
     from llama_cpp import Llama
 
-    if not path.exists():
-        HOME.mkdir(exist_ok=True, parents=True)
-        tmp = path.with_suffix(".download")
-        with urlopen(url, timeout=240) as src, tmp.open("wb") as out:
-            while block := src.read(1024 * 1024):
-                out.write(block)
-        with tmp.open("rb") as f:
-            if hashlib.file_digest(f, "sha256").hexdigest() != sha:
-                raise ValueError("Model download incomplete. Please retry.")
-        tmp.replace(path)
+    name = name or choose({}, task)
+    if name not in available():
+        raise FileNotFoundError(
+            "No local writer found. Run Setup.cmd to install the models."
+        )
+    filename, chat_format = WRITERS[name]
+    path = HOME / filename
     from contextlib import closing
 
     with closing(
@@ -199,7 +229,7 @@ def writer(text, task, style="Standard", quality=True):
             n_ctx=2048,
             n_threads=4,
             verbose=False,
-            chat_format="chatml",
+            chat_format=chat_format,
         )
     ) as llm:
 
