@@ -4,7 +4,7 @@ import queue
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk
+
 import re
 
 win = ct.windll.user32
@@ -90,7 +90,7 @@ def change(mode, message):
     status.set(message)
     active = mode == "recording"
     button.configure(text="Stop recording" if active else "Start recording",
-                     bg="#ffad94" if active else mint,
+                     fg_color="#ffad94" if active else mint,
                      state="normal" if mode in ("ready", "recording") else "disabled")
 
 
@@ -141,47 +141,114 @@ def poll():
 
 
 def main():
+    import customtkinter as ui
+    import math
     global root, editor, status, hint, button, language, tidy, paste, languages, mint
-    root = tk.Tk()
-    root.title("QuietType  |  Local dictation")
-    root.geometry("560x570")
-    root.minsize(490, 510)
-    bg, mint, muted = "#101d24", "#84e5c4", "#b5cad1"
-    root.configure(bg=bg, padx=26, pady=22)
-    root.option_add("*Font", "{Segoe UI} 11")
+    ui.set_appearance_mode("dark")
+    bg, panel, mint, muted = "#121418", "#1d2026", "#bafa9b", "#aab1bb"
+    root = ui.CTk(fg_color=bg)
+    root.title("QuietType")
+    area = wt.RECT()
+    win.SystemParametersInfoW(48, 0, ct.byref(area), 0)
+    scale = win.GetDpiForWindow(wt.HWND(root.winfo_id())) / 96 or 1
+    height = max(480, min(520, int((area.bottom-area.top-80)/scale)))
+    x = max(0, int((area.right-area.left-660*scale)/2))
+    y = max(0, int((area.bottom-area.top-height*scale-40)/2))
+    root.geometry(f"660x{height}+{x}+10")
+    root.minsize(570, 480)
+
+    def font(size, bold=False):
+        return ("Segoe UI", size, "bold" if bold else "normal")
+
+    def row(parent, color="transparent", **packing):
+        box = ui.CTkFrame(parent, fg_color=color, corner_radius=18)
+        box.pack(fill="x", **packing)
+        return box
+
+    def label(parent, value, size=14, color=muted, bold=False, **kwargs):
+        return ui.CTkLabel(parent, text=value, font=font(size, bold), text_color=color, **kwargs)
+
+    top = row(root, padx=26, pady=(18,14))
+    logo = tk.Canvas(top, width=36, height=34, bg=bg, highlightthickness=0)
+    logo.pack(side="left")
+    for i, v in enumerate([5, 10, 15, 8, 4]):
+        logo.create_line(3+i*6,17-v,3+i*6,17+v,fill=mint,width=4,capstyle="round")
+    label(top,"QuietType",23,"#f5f6f1",True).pack(side="left")
+    label(top,"●   On device",13,mint).pack(side="right")
+    label(top,"Whisper Base    /    ",13).pack(side="right")
     status = tk.StringVar()
-    hint = tk.StringVar(value=shortcut + "   /   Press once to start, again to stop")
-    def label(**opts):
-        tk.Label(root, bg=bg, anchor="w", justify="left", **opts).pack(fill="x")
-    label(text="QuietType", font=("Segoe UI", 25, "bold"), fg=mint)
-    label(textvariable=hint, fg=muted)
-    button = tk.Button(root, command=toggle, relief="flat", pady=10,
-                       font=("Segoe UI", 13, "bold"), fg=bg, cursor="hand2")
-    button.pack(fill="x", pady=(18,8))
-    label(textvariable=status, fg="white", wraplength=430)
-    row = tk.Frame(root, bg=bg)
-    row.pack(fill="x", pady=12)
+    hint = tk.StringVar(value=shortcut + "   ·   Press to start or stop")
+    deck = row(root,panel,padx=22)
+    label(deck,"",17,"#fafbf8",True,textvariable=status,wraplength=480).pack(pady=(14,0))
+    wave = tk.Canvas(deck,height=78,background=panel,highlightthickness=0)
+    wave.pack(fill="x",padx=24,pady=4)
+    levels = [0.0]*160
+
+    def draw():
+        w, mid = wave.winfo_width(), wave.winfo_height()/2
+        wave.delete("all")
+        live = state == "recording"
+        if live:
+            levels.append(min(1,float(np.max(np.abs(frames[-1])))*7) if frames else 0)
+            levels.pop(0)
+        count = max(2,w//7-1)
+        for i in range(count):
+            x = i/(count-1)
+            h = math.exp(-((x-.5)*4.5)**2)*(.18+.82*math.sin(19*x+1)**2)*(.42+.58*abs(math.sin(i*5)))
+            if live:
+                h = levels[-min(160,count-i)]
+            px = w/2+(i-(count-1)/2)*7
+            length = 1+h*(mid-4)
+            shade = "#ff977e" if live else (mint if .32<x<.68 else "#638573" if .17<x<.83 else "#404b49")
+            wave.create_line(px,mid-length,px,mid+length,width=3,fill=shade,capstyle="round")
+        root.after(65 if live else 300,draw)
+
+    button = ui.CTkButton(deck,command=toggle,width=206,height=44,corner_radius=22,
+                          hover_color="#daffbe",text_color=bg,text_color_disabled="#405039",font=font(16,True))
+    button.pack()
+    label(deck,"",13,textvariable=hint).pack(pady=(4,12))
+    controls = row(root,padx=26,pady=16)
     languages = {"Auto detect":None,"English":"en","Hindi":"hi","Bengali":"bn","Spanish":"es","French":"fr"}
     language = tk.StringVar(value="Auto detect")
-    ttk.Combobox(row, textvariable=language, values=list(languages), width=13,
-                 state="readonly").pack(side="left")
+    ui.CTkOptionMenu(controls,variable=language,values=list(languages),fg_color=panel,
+                     button_color="#30343b",button_hover_color="#434951",font=font(14),
+                     width=138,height=34).pack(side="left")
     tidy, paste = tk.BooleanVar(value=True), tk.BooleanVar(value=False)
-    for var, title in [(tidy,"Clean English"),(paste,"Auto-paste")]:
-        tk.Checkbutton(row, text=title, variable=var, bg=bg, fg=muted, selectcolor=bg,
-                       activebackground=bg, activeforeground=mint).pack(side="left", padx=6)
-    label(text="LATEST TRANSCRIPT", fg=mint, font=("Segoe UI", 9, "bold"))
-    editor = tk.Text(root, wrap="word", bg="#1c303b", fg="white", insertbackground=mint,
-                     relief="flat", padx=14, pady=14, height=6, undo=True, font=("Segoe UI",13))
-    editor.pack(fill="both", expand=True, pady=8)
-    footer = tk.Frame(root, bg=bg)
-    footer.pack(fill="x")
-    ttk.Button(footer, text="Copy text", command=copy).pack(side="right")
-    ttk.Button(footer, text="Clear", command=lambda:editor.delete("1.0","end")).pack(side="right",padx=8)
-    tk.Label(footer, text="Whisper Base  /  Local CPU", bg=bg, fg=muted).pack(side="left")
+    for var,title in [(paste,"Auto-paste"),(tidy,"Clean English")]:
+        ui.CTkSwitch(controls,text=title,variable=var,font=font(14),progress_color=mint,
+                     button_color="#f9faf9",switch_width=39,switch_height=21).pack(side="right",padx=(15,0))
+    paper = ui.CTkFrame(root,fg_color=panel,corner_radius=18)
+    paper.pack(fill="both",expand=True,padx=22,pady=(0,22))
+    bar = row(paper,padx=18,pady=(12,4))
+    label(bar,"Transcript",16,"white",True).pack(side="left")
+    words = tk.StringVar(value="0 words")
+    label(bar,"",13,textvariable=words).pack(side="left",padx=12)
+    for title, action, color in [("Copy text",copy,"#353b44"),("Clear",lambda:editor.delete("1.0","end"),"transparent")]:
+        ui.CTkButton(bar,text=title,command=action,fg_color=color,hover_color="#444952",
+                     width=82,height=32,corner_radius=9,font=font(14)).pack(side="right")
+    editor = ui.CTkTextbox(paper,wrap="word",fg_color=panel,text_color="#f6f4ed",
+                           font=font(18),height=60,undo=False)
+    editor.pack(fill="both",expand=True,padx=13,pady=(0,12))
+    placeholder = label(editor,"Your words will appear here.",17,"#959eab")
+    placeholder.place(x=7,y=3)
+    placeholder.bind("<Button-1>",lambda _:editor.focus_set())
+
+    def count_words():
+        value = editor.get("1.0","end-1c")
+        n = len(value.split())
+        words.set(f"{n} word" if n == 1 else f"{n} words")
+        if value or root.focus_get() == editor._textbox:
+            placeholder.place_forget()
+        elif not placeholder.winfo_manager():
+            placeholder.place(x=7,y=3)
+        root.after(250,count_words)
+
     change("loading","Loading speech model...")
     for job in (listen_keys, load):
         threading.Thread(target=job, daemon=True).start()
     poll()
+    draw()
+    count_words()
     root.mainloop()
 
 
