@@ -83,13 +83,18 @@ class Meeting:
                 final = self.stop.wait(0.25 if self.live else 25)
                 if self.live and not final:
                     elapsed = time.monotonic() - start - stamp
-                    if elapsed < 4:
+                    english = self.lang == "en"
+                    blocks = list(self.buffers["Mic"][0])
+                    if english and sum(map(len, blocks)) < 16000:
+                        continue
+                    if not english and elapsed < 4:
                         continue
                     import pauses
 
-                    quiet = pauses.quiet(list(self.buffers["Mic"][0]))
+                    quiet = pauses.quiet(blocks)
                     silence = silence + 1 if quiet else 0
-                    if silence < (6 if self.patient else 1) and elapsed < 18:
+                    needed = 6 if self.patient else (2 if english else 1)
+                    if silence < needed and elapsed < 18:
                         continue
                 if final:
                     self.close()

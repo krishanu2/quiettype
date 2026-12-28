@@ -45,7 +45,7 @@ def install(name):
 
 if __name__ == "__main__":
     HOME.mkdir(exist_ok=True, parents=True)
-    for size in ("base", "small"):
+    for size in ("base", "small", "base.en"):
         print("Checking Whisper", size)
         try:
             download_model(size, local_files_only=True)

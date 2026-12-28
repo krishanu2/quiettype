@@ -26,12 +26,14 @@ Open **Speech** and choose **small** for the tested configuration. Enable **Conv
 
 ## Real speech edition
 
-- For one language, click **Auto detect** and choose Bengali, Gujarati, Hindi, Marathi, Tamil or Telugu. These selections use separate local IndicConformer speech models by default. Cold starts and switching languages can take several seconds. The model may produce text without punctuation.
+- New profiles start in **English**. Base uses a dedicated offline [Base.en](https://huggingface.co/Systran/faster-whisper-base.en) model. Run Setup.cmd once to add it to an older install. If unavailable, QuietType falls back to a cached multilingual model. Select **Auto detect** for multilingual recognition.
+- Select an incorrect term in Transcript, choose **Fix term**, then enter the preferred spelling. This affects future dictations. Review or remove replacements in Personalize → Dictionary.
+- Use the language selector to choose Bengali, Gujarati, Hindi, Marathi, Tamil or Telugu. These selections use separate local IndicConformer speech models by default. Cold starts and switching languages can take several seconds. The model may produce text without punctuation.
 - For switching languages between utterances, choose **India auto** with Whisper Base. It selects one of those six languages or English for each batch. For other languages, use the ordinary Auto detect option. The regional classifier is closed-set.
 - **Hinglish** and **Banglish** use Hindi or Bengali recognition and convert selected borrowed words to English spelling. They cannot reliably capture arbitrary English sentences.
 - In **Speech**, choose a vocabulary pack, enable faster decoding or turn on repeated-start cleanup. Vocabulary packs use a small list of hints and replacements. Medical mode disables automatic insertion. Check all numbers, negatives and terms.
 - Correct the latest dictation in the editor, select **Edit → Learn corrections**, then check the replacements you want to save. Remove them from **Personalize → Dictionary**. This stores only approved phrase pairs. It does not tune voice weights.
-- Longer dictations show a short preview after pauses. Processing starts after four seconds when a pause is detected, with an 18-second maximum chunk. The final result replaces the editor when recording stops. Disable preview under Speech for 25-second batches.
+- English dictation can start processing after one second of audio and a half-second pause. Other languages start after four seconds when a pause is detected. Conversation mode waits longer for pauses. The app previews completed chunks and processes any remaining audio when you stop. Disable processing during pauses under Speech for 25-second batches.
 - **Numbers 1–10** is a separate Indian-English experiment for a single spoken number per recording. It never auto-pastes. Unrelated speech can be mistaken for a number.
 
 Read [real speech results and dataset credits](REAL_SPEECH.md) for the model comparisons, limitations and reproduction commands.
@@ -70,7 +72,7 @@ The transcript updates in roughly 25-second batches plus processing time. Labels
 
 ## Models and privacy
 
-Under **Personalize → Models**, select multilingual Whisper Base (default) or Small. Saving switches speech models locally. Auto uses Qwen 1.5B for grammar, shortening and spoken corrections, and Llama 3.2 1B for summaries and tone. You can select a specific installed writer, including the smaller Qwen 0.5B. Each review shows the source and a suggestion. Try a different model from there to regenerate from the original. Only one writer runs at a time. Missing writers fall back to another installed model. The app uses local files only. Run Setup.cmd to provision or repair missing files.
+Under **Personalize → Models**, select Whisper Base (default) or multilingual Small. Saving switches speech models locally. Auto uses Qwen 1.5B for grammar, shortening and spoken corrections, and Llama 3.2 1B for summaries and tone. You can select a specific installed writer, including the smaller Qwen 0.5B. Each review shows the source and a suggestion. Try a different model from there to regenerate from the original. Only one writer runs at a time. Missing writers fall back to another installed model. The app uses local files only. Run Setup.cmd to provision or repair missing files.
 
 Review highlights some changed numbers, currency symbols, English dates, negations and dictionary terms. This is a heuristic. Reordered facts, amounts written in words and other languages can escape detection.
 

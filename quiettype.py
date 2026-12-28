@@ -37,6 +37,13 @@ def listen_keys():
             events.put(("toggle", win.GetForegroundWindow()))
 
 
+def speech_model():
+    size = profile.get("speech", "base")
+    if size == "base" and profile.get("language") == "English":
+        return "base.en"
+    return size
+
+
 def load():
     global model, sd, np, loaded_size
     try:
@@ -44,14 +51,21 @@ def load():
         import sounddevice as sd
         from faster_whisper import WhisperModel
 
-        size = profile.get("speech", "base")
+        size = speech_model()
         if "model" in globals():
             del model
         for candidate in dict.fromkeys([size, "base", "small"]):
             try:
                 model = WhisperModel(
-                    candidate, device="cpu", compute_type="int8", local_files_only=True
+                    candidate,
+                    device="cpu",
+                    cpu_threads=4 if candidate == "base.en" else 0,
+                    compute_type="int8",
+                    local_files_only=True,
                 )
+                if candidate == "base.en":
+                    # Prepare CPU kernels before enabling the mic.
+                    model.encode(np.zeros((80, 3000), dtype=np.float32))
                 loaded_size = candidate
                 break
             except Exception:
@@ -112,7 +126,9 @@ def decode(audio, lang, clean):
     terms = list(studio.pairs(profile["dictionary"]).values())[:20]
     terms += list(vocabulary.PACKS[profile.get("pack", "General")].values())
     fast = profile.get("fast", False)
-    guarded = profile.get("fluent") and loaded_size == "base"
+    guarded = loaded_size == "base.en" or (
+        profile.get("fluent") and loaded_size == "base"
+    )
     parts, _ = model.transcribe(
         audio,
         language=lang,
@@ -143,6 +159,7 @@ dialog = None
 def persist():
     try:
         studio.save(profile)
+        return True
     except Exception as error:
         messagebox.showerror("Profile could not be saved", str(error))
 
@@ -230,7 +247,7 @@ def speech_options():
         area, values=["base", "small"], variable=quality, selected_color="#0b57d0"
     ).pack(anchor="w", padx=14)
     label(
-        "Base is faster. Small takes longer and improved English conversation recognition in local tests."
+        "Base uses a dedicated model for English. Small is multilingual and takes longer."
     )
     label("Vocabulary for dictation and meetings")
     ui.CTkOptionMenu(area, variable=pack, values=list(vocabulary.PACKS)).pack(
@@ -241,7 +258,7 @@ def speech_options():
     )
     for var, title in [
         (regional, "Use Indian language specialists"),
-        (live, "Preview longer dictations after pauses"),
+        (live, "Process dictation during pauses"),
         (fast, "Fast decoding for Whisper"),
         (fluent, "Conversation • longer pauses and restart cleanup"),
         (raw, "Keep original transcript • skip text cleanup"),
@@ -278,10 +295,65 @@ def speech_options():
 
 
 def reload_speech():
-    if profile.get("speech", "base") != loaded_size:
+    if speech_model() != loaded_size:
         change("loading", "Switching speech model…")
         indic.release()
         threading.Thread(target=load, daemon=True).start()
+
+
+def fix_term():
+    if state != "ready":
+        return
+    d = popup("Fix a term")
+    d.geometry("460x310")
+    ui.CTkLabel(
+        d,
+        text="Replace this phrase in future dictations",
+        font=("Segoe UI", 17, "bold"),
+    ).pack(pady=18)
+    heard = ui.CTkEntry(d, placeholder_text="What QuietType typed")
+    correct = ui.CTkEntry(d, placeholder_text="What you meant")
+    for entry in (heard, correct):
+        entry.pack(fill="x", padx=24, pady=6)
+    try:
+        heard.insert(0, editor.get("sel.first", "sel.last").strip())
+    except tk.TclError:
+        pass
+    note = ui.CTkLabel(
+        d,
+        text="Saved locally in Personalize. Applies to whole phrases.\nOriginal transcript mode skips replacements.",
+        wraplength=400,
+    )
+    note.pack(pady=12)
+
+    def save(event=None):
+        a, b = heard.get().strip(), correct.get().strip()
+        if not a or not b or "=" in a or a == b or "\n" in a:
+            note.configure(
+                text="Enter two different phrases without = in the first one."
+            )
+            return
+        if a.casefold() in studio.pairs(
+            profile["dictionary"]
+        ) and not messagebox.askyesno(
+            "Replace term", "Update the existing replacement?", parent=d
+        ):
+            return
+        before = profile["dictionary"]
+        rows = [
+            line
+            for line in before.splitlines()
+            if line.partition("=")[0].strip().casefold() != a.casefold()
+        ]
+        profile["dictionary"] = "\n".join([*rows, a + " = " + b])
+        if persist():
+            d.destroy()
+            status.set("Term added to dictionary")
+        else:
+            profile["dictionary"] = before
+
+    action(d, "Save term", save)
+    correct.bind("<Return>", save)
 
 
 def learn():
@@ -865,7 +937,7 @@ def poll():
             status.set(data)
         elif kind == "ready":
             change("ready", "Tap the mic to speak")
-            if loaded_size != profile.get("speech", "base"):
+            if loaded_size != speech_model():
                 hint.set(
                     "Selected model unavailable. Loaded Whisper " + loaded_size.title()
                 )
@@ -926,8 +998,8 @@ def poll():
                         + "\n".join(studio.COMMANDS),
                     )
             elif data:
-                detected = lingual.confident(data)
                 selected = languages[language.get()]
+                detected = None if selected == "en" else lingual.confident(data)
                 use_english = (selected or detected) in (None, "en")
                 text = studio.format_text(
                     data, profile, style, tidy.get() and use_english
@@ -952,7 +1024,7 @@ def poll():
     if state == "recording":
         seconds = int(time.monotonic() - started)
         status.set(f"●  {mode}    {seconds // 60:02d}:{seconds % 60:02d}    ·    Stop")
-    root.after(60, poll)
+    root.after(25, poll)
 
 
 def change(mode, message):
@@ -1134,7 +1206,7 @@ def main():
         "Numbers 1–10": "digits",
         **{label: code for code, label in lingual.NAMES.items() if code != "yue"},
     }
-    language = tk.StringVar(value=profile.get("language", "Auto detect"))
+    language = tk.StringVar(value=profile.setdefault("language", "English"))
 
     def choose_language():
         if state != "ready":
@@ -1181,6 +1253,7 @@ def main():
                 profile["language"] = language.get()
                 persist()
                 d.destroy()
+                reload_speech()
 
         query.bind("<KeyRelease>", lambda e: update() if e.keysym != "Return" else None)
         query.bind("<Return>", pick)
@@ -1223,6 +1296,7 @@ def main():
     for title, fn, color in [
         ("Copy text", copy, "#d3e3fd"),
         ("Clear", lambda: replace(""), "transparent"),
+        ("Fix term", fix_term, "transparent"),
         ("Edit ▾", tools_menu, "transparent"),
     ]:
         ui.CTkButton(
@@ -1232,7 +1306,7 @@ def main():
             fg_color=color,
             hover_color="#c2d7f9",
             text_color=mint,
-            width=82,
+            width=72,
             height=34,
             corner_radius=17,
             font=font(14),
