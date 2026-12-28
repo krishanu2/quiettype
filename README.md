@@ -20,6 +20,10 @@ py -3.13 -m venv .venv
 
 The pinned llama-cpp-python wheel targets CPython 3.13 on Windows x64. Allow microphone access for desktop apps in Windows Settings. Use your default microphone with 16 kHz mono input support. Some systems require the Microsoft Visual C++ 2015–2022 x64 runtime.
 
+## Conversation mode
+
+Open **Speech** and choose **small** for the tested configuration. Enable **Conversation** for longer pauses and repeated-start cleanup. Use **Keep original transcript** to skip text cleanup. Choose **Hinglish** or **Banglish** for mixed-language dictation. The app now checks for confident English turns in these modes. See [results and local comparison instructions](CONVERSATION.md).
+
 ## Real speech edition
 
 - For one language, click **Auto detect** and choose Bengali, Gujarati, Hindi, Marathi, Tamil or Telugu. These selections use separate local IndicConformer speech models by default. Cold starts and switching languages can take several seconds. The model may produce text without punctuation.
@@ -66,7 +70,7 @@ The transcript updates in roughly 25-second batches plus processing time. Labels
 
 ## Models and privacy
 
-Under **Personalize → Models**, select multilingual Whisper Base (default) or Small, then restart to switch speech models. Auto uses Qwen 1.5B for grammar, shortening and spoken corrections, and Llama 3.2 1B for summaries and tone. You can select a specific installed writer, including the smaller Qwen 0.5B. Each review shows the source and a suggestion. Try a different model from there to regenerate from the original. Only one writer runs at a time. Missing writers fall back to another installed model. The app uses local files only. Run Setup.cmd to provision or repair missing files.
+Under **Personalize → Models**, select multilingual Whisper Base (default) or Small. Saving switches speech models locally. Auto uses Qwen 1.5B for grammar, shortening and spoken corrections, and Llama 3.2 1B for summaries and tone. You can select a specific installed writer, including the smaller Qwen 0.5B. Each review shows the source and a suggestion. Try a different model from there to regenerate from the original. Only one writer runs at a time. Missing writers fall back to another installed model. The app uses local files only. Run Setup.cmd to provision or repair missing files.
 
 Review highlights some changed numbers, currency symbols, English dates, negations and dictionary terms. This is a heuristic. Reordered facts, amounts written in words and other languages can escape detection.
 

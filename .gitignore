@@ -10,3 +10,4 @@ flores.tar.gz
 *.onnx
 *.gguf
 speech-data/
+*.wispr.json

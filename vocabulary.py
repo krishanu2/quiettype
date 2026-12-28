@@ -132,8 +132,49 @@ def learned():
 
 
 def mixed(text, code):
-    table = {**(learned() if code == "hi" else {}), **MIXED[code]}
-    return re.sub(r"[^\s.,?!।]+", lambda m: table.get(m[0], m[0]), text)
+    import unicodedata
+
+    from conversation import EXTRA
+
+    norm = lambda s: unicodedata.normalize("NFC", s)
+    table = {
+        norm(k): v
+        for k, v in {
+            **(learned() if code == "hi" else {}),
+            **MIXED[code],
+            **EXTRA[code],
+        }.items()
+    }
+
+    def convert(match):
+        word = norm(match[0])
+        if word in table:
+            return table[word]
+        if code == "bn":
+            for ending in (
+                "গুলোতে",
+                "গুলো",
+                "টির",
+                "টার",
+                "টাতে",
+                "টিকে",
+                "টায়",
+                "টিতে",
+                "টাকে",
+                "টা",
+                "টি",
+                "ের",
+                "তে",
+            ):
+                if word.endswith(ending) and word[: -len(ending)] in table:
+                    return (
+                        table[word[: -len(ending)]]
+                        + "-"
+                        + ("এর" if ending == "ের" else ending)
+                    )
+        return match[0]
+
+    return re.sub(r"[^\s.,?!।;:()\[\]“”‘’]+", convert, text)
 
 
 def changes(before, after):
@@ -160,11 +201,6 @@ def changes(before, after):
 
 
 def fluent(text):
-    # Require a repeated start. Never try to invent a missing ending.
-    text = re.sub(r"(?i)\b([a-z])[-–—]\s*(?:\1[-–—]\s*)*(\1[a-z]{2,})\b", r"\2", text)
-    text = re.sub(
-        r"(?i)\b((?:i|we|can|could|would|please|let|the|you)\s+[a-z]{2,}(?:\s+[a-z]{2,})?)[, ]+\1\b",
-        r"\1",
-        text,
-    )
-    return text
+    from conversation import smooth
+
+    return smooth(text)

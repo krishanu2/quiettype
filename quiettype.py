@@ -45,6 +45,8 @@ def load():
         from faster_whisper import WhisperModel
 
         size = profile.get("speech", "base")
+        if "model" in globals():
+            del model
         for candidate in dict.fromkeys([size, "base", "small"]):
             try:
                 model = WhisperModel(
@@ -85,6 +87,13 @@ def decode(audio, lang, clean):
     mixed = lang in ("hi-en", "bn-en")
     if mixed:
         lang = lang[:2]
+        if len(audio) >= 24000:
+            # Route confident complete English turns without transliterating them.
+            mel = model.feature_extractor(audio[:96000])[:, :600]
+            code, probability = model.model.detect_language(model.encode(mel))[0][0]
+            if code == "<|en|>" and probability >= 0.92:
+                lang = "en"
+                mixed = False
     if lang in ("hi", "bn", "gu", "mr", "ta", "te") and (
         mixed or profile.get("specialists", True)
     ):
@@ -92,18 +101,24 @@ def decode(audio, lang, clean):
             indic.ROOT / (lang + ".json")
         ).exists():
             result = indic.transcribe(audio, lang)
-            return vocabulary.mixed(result, lang) if mixed else result
+            return (
+                vocabulary.mixed(result, lang)
+                if mixed and not profile.get("raw")
+                else result
+            )
         if mixed:
             raise ValueError("Install the regional models with install_indic.py.")
     indic.release()
     terms = list(studio.pairs(profile["dictionary"]).values())[:20]
     terms += list(vocabulary.PACKS[profile.get("pack", "General")].values())
     fast = profile.get("fast", False)
+    guarded = profile.get("fluent") and loaded_size == "base"
     parts, _ = model.transcribe(
         audio,
         language=lang,
         beam_size=1 if fast else 2,
-        temperature=0 if fast else (0.0, 0.2, 0.4),
+        temperature=0 if fast or guarded else (0.0, 0.2, 0.4),
+        no_repeat_ngram_size=5 if guarded else 0,
         hotwords=", ".join(terms)[:250] if terms and mode != "Command" else None,
         vad_filter=True,
         condition_on_previous_text=False,
@@ -112,6 +127,7 @@ def decode(audio, lang, clean):
     return result.strip()
 
 
+original_dictation = ""
 last_dictation = ""
 profile = studio.read()
 session = []
@@ -136,7 +152,8 @@ def value():
 
 
 def replace(text):
-    global last_dictation
+    global last_dictation, original_dictation
+    original_dictation = ""
     last_dictation = ""
     if value() and value() != text:
         undo_stack.append(value())
@@ -192,6 +209,7 @@ def speech_options():
     area.pack(fill="both", expand=True, padx=14, pady=12)
     pack = tk.StringVar(value=profile.get("pack", "General"))
     fast = tk.BooleanVar(value=profile.get("fast", False))
+    raw = tk.BooleanVar(value=profile.get("raw", False))
     fluent = tk.BooleanVar(value=profile.get("fluent", False))
     live = tk.BooleanVar(value=profile.get("live", True))
     regional = tk.BooleanVar(value=profile.get("specialists", True))
@@ -206,6 +224,14 @@ def speech_options():
             text_color="#47566a",
         ).pack(fill="x", padx=14, pady=5)
 
+    quality = tk.StringVar(value=profile.get("speech", "base"))
+    label("Speech model")
+    ui.CTkSegmentedButton(
+        area, values=["base", "small"], variable=quality, selected_color="#0b57d0"
+    ).pack(anchor="w", padx=14)
+    label(
+        "Base is faster. Small takes longer and improved English conversation recognition in local tests."
+    )
     label("Vocabulary for dictation and meetings")
     ui.CTkOptionMenu(area, variable=pack, values=list(vocabulary.PACKS)).pack(
         anchor="w", padx=14, pady=4
@@ -217,27 +243,45 @@ def speech_options():
         (regional, "Use Indian language specialists"),
         (live, "Preview longer dictations after pauses"),
         (fast, "Fast decoding for Whisper"),
-        (fluent, "Clean repeated English starts"),
+        (fluent, "Conversation • longer pauses and restart cleanup"),
+        (raw, "Keep original transcript • skip text cleanup"),
     ]:
         ui.CTkSwitch(area, text=title, variable=var).pack(anchor="w", padx=14, pady=7)
     label(
-        "Choose India auto in the language list for Bengali, English, Gujarati, Hindi, Marathi, Tamil and Telugu. Requires Whisper Base. Hinglish and Banglish convert selected loanwords into English script."
+        "Original transcript skips filler removal, dictionary, style and snippet edits. The recognizer may still omit sounds. Choose India auto in the language list for Bengali, English, Gujarati, Hindi, Marathi, Tamil and Telugu. Requires Whisper Base. Hinglish and Banglish convert selected loanwords into English script."
     )
 
     def apply():
         if state != "ready":
             return
+        if language.get() == "India auto" and quality.get() == "small":
+            messagebox.showinfo(
+                "Select language",
+                "Choose English, Hinglish, Banglish or another language before switching to Small. India auto needs Base.",
+                parent=d,
+            )
+            return
         profile.update(
+            speech=quality.get(),
             pack=pack.get(),
             fast=fast.get(),
             live=live.get(),
             specialists=regional.get(),
             fluent=fluent.get(),
+            raw=raw.get(),
         )
         persist()
         d.destroy()
+        reload_speech()
 
     action(d, "Save options", apply, pady=(0, 12))
+
+
+def reload_speech():
+    if profile.get("speech", "base") != loaded_size:
+        change("loading", "Switching speech model…")
+        indic.release()
+        threading.Thread(target=load, daemon=True).start()
 
 
 def learn():
@@ -353,7 +397,7 @@ def settings():
     )
     ui.CTkLabel(
         page,
-        text="Auto uses Llama for tone and summaries, Qwen for edits.\nOffline only. Restart after changing speech models.",
+        text="Auto uses Llama for tone and summaries, Qwen for edits.\nOffline only. Changes apply when saved.",
         justify="left",
     ).pack(anchor="w", padx=12, pady=4)
 
@@ -367,6 +411,13 @@ def settings():
             return
         if state != "ready":
             return
+        if language.get() == "India auto" and speech.get() == "small":
+            messagebox.showinfo(
+                "Select language",
+                "India auto requires Base. Select another language first.",
+                parent=d,
+            )
+            return
         profile.update(
             updates,
             speech=speech.get(),
@@ -378,6 +429,7 @@ def settings():
         )
         persist()
         d.destroy()
+        reload_speech()
 
     action(d, "Save changes", apply, pady=(0, 14))
 
@@ -412,13 +464,14 @@ def history():
             ui.CTkLabel(area, text="No matching transcripts").pack(pady=20)
 
     def clear():
-        global last_dictation
+        global last_dictation, original_dictation
         if messagebox.askyesno(
             "Clear history",
             "Delete saved and session history and undo entries?",
             parent=d,
         ):
             last_dictation = ""
+            original_dictation = ""
             session.clear()
             undo_stack.clear()
             profile["history"] = []
@@ -545,6 +598,13 @@ def tools_menu():
     for task in [*studio.TASKS, "Uppercase", "Lowercase", "Undo"]:
         menu.add_command(label=task, command=lambda t=task: rewrite(t))
     menu.add_separator()
+    menu.add_command(
+        label="Review before cleanup…",
+        command=lambda: review(
+            value(), original_dictation, "Before cleanup", "", "", value(), None
+        ),
+        state="normal" if state == "ready" and original_dictation else "disabled",
+    )
     menu.add_command(label="Learn corrections…", command=learn)
     menu.add_command(label="Export text…", command=export)
     menu.tk_popup(root.winfo_pointerx(), root.winfo_pointery())
@@ -733,6 +793,13 @@ def toggle(window=None):
                 )
                 if answer is None:
                     return
+            if (
+                languages[language.get()] == "regional"
+                and loaded_size != "base"
+                and mode != "Command"
+            ):
+                status.set("India auto requires Base in Speech")
+                return
             if mode == "Meeting" and languages[language.get()] == "digits":
                 status.set("Choose a meeting language first")
                 return
@@ -742,6 +809,7 @@ def toggle(window=None):
                 and profile.get("live", True)
                 and languages[language.get()] != "digits"
             )
+            meeting.patient = profile.get("fluent", False)
             meeting.start(sd)
             if mode == "Meeting":
                 replace("")
@@ -786,7 +854,7 @@ def change_mode(new):
 
 
 def poll():
-    global meeting, notice, badge, target, last_dictation
+    global meeting, notice, badge, target, last_dictation, original_dictation
     while not events.empty():
         kind, data = events.get()
         if kind == "toggle":
@@ -797,6 +865,10 @@ def poll():
             status.set(data)
         elif kind == "ready":
             change("ready", "Tap the mic to speak")
+            if loaded_size != profile.get("speech", "base"):
+                hint.set(
+                    "Selected model unavailable. Loaded Whisper " + loaded_size.title()
+                )
         elif kind == "error":
             change("ready" if "model" in globals() else "failed", "Unable to finish")
             messagebox.showerror("QuietType", data)
@@ -804,7 +876,10 @@ def poll():
             review(*data)
         elif kind == "segment":
             if mode == "Meeting":
-                editor.insert("end", studio.apply_pack(data, profile))
+                editor.insert(
+                    "end",
+                    data if profile.get("raw") else studio.apply_pack(data, profile),
+                )
                 editor.see("end")
             else:
                 fragments.append(data.split("   ", 1)[1].strip())
@@ -867,6 +942,7 @@ def poll():
                     )
                 if text:
                     replace(text)
+                    original_dictation = data
                     last_dictation = text
                     remember(text, style)
                     if target:

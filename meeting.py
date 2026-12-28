@@ -16,6 +16,7 @@ class Meeting:
         self.jobs = queue.Queue(maxsize=16)
         self.last = None
         self.live = False
+        self.patient = False
         self.pa = None
 
     def start(self, sd):
@@ -76,6 +77,7 @@ class Meeting:
     def collect(self):
         start = time.monotonic()
         stamp = 0
+        silence = 0
         try:
             while True:
                 final = self.stop.wait(0.25 if self.live else 25)
@@ -86,7 +88,8 @@ class Meeting:
                     import pauses
 
                     quiet = pauses.quiet(list(self.buffers["Mic"][0]))
-                    if not quiet and elapsed < 18:
+                    silence = silence + 1 if quiet else 0
+                    if silence < (6 if self.patient else 1) and elapsed < 18:
                         continue
                 if final:
                     self.close()
@@ -96,6 +99,7 @@ class Meeting:
                         self.jobs.put_nowait((stamp, name, frames, rate))
                 if final:
                     break
+                silence = 0
                 stamp = int(time.monotonic() - start)
         except Exception as exc:
             self.post(("notice", str(exc) or "Meeting backlog full. Capture stopped."))

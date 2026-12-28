@@ -71,7 +71,7 @@ def clean_text(text):
         text = re.sub(r"(?i)[,.]? *\b" + key + r"\b[,.]? *", replacement, text)
     # Only replace a single corrected value, preserving the surrounding sentence.
     text = re.sub(
-        r"(?i)\b[\w:]+[,.]?\s+(?:actually[, ]+no|no[, ]+make that|scratch that|i mean|actually make it)[, ]+(?:make it )?([\w:]+)",
+        r"(?i)(?<!['’])\b(?!(?:not|never|no|don|can|cannot|neither|without)\b)[\w:]+[,]?\s+(?:actually[, ]+no|no[, ]+make that|scratch that|actually make it)[, ]+(?:make it )?([\w:]+)",
         r"\1",
         text,
     )
@@ -103,12 +103,14 @@ def apply_pack(text, profile):
 
 
 def format_text(text, profile, style, clean=True):
+    if profile.get("raw"):
+        return text
     if clean and style != "Code":
         text = clean_text(text)
-        if profile.get("fluent"):
-            from vocabulary import fluent
+    if profile.get("fluent") and style != "Code":
+        from conversation import polish
 
-            text = fluent(text)
+        text = polish(text, english=clean)
     if style == "Email":
         text = re.sub(
             r"^(Hi|Hello|Dear) ([\w'-]+)[,.]? +", r"\1 \2,\n\n", text, flags=re.I
